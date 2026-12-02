@@ -76,7 +76,7 @@ AD Motor's es una plataforma de dos capas:
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-Todas las tablas tienen **Row Level Security (RLS)** activado. Los usuarios solo pueden leer y modificar sus propios registros (políticas `usuario_*_own`, incluidas `usuario_update_own` y `usuario_delete_own`, restauradas por `supabase/cuenta-y-catalogo.sql`). Las imágenes se almacenan en el bucket `ad-motors-images` del almacenamiento.
+Todas las tablas tienen **Row Level Security (RLS)** activado. Los usuarios solo pueden leer y modificar sus propios registros (políticas `usuario_*_own`, incluidas `usuario_update_own` y `usuario_delete_own`, restauradas por `supabase/fix-cuenta.sql`). Las imágenes se almacenan en el bucket `ad-motors-images` del almacenamiento.
 
 ---
 
@@ -154,7 +154,7 @@ web/
 ### Backend (SQL)
 ```
 supabase/
-└── cuenta-y-catalogo.sql   # policies de cuenta, columnas nuevas y RPC de orden
+└── fix-cuenta.sql   # RPC de perfil, policies y sincronización de email
 ```
 
 ### App móvil
@@ -212,7 +212,7 @@ ADMotors/
 |---|---|
 | **CREATE** | Registro con email, nombre, teléfono y contraseña. El sistema de autenticación envía un OTP de 8 dígitos. Tras verificarlo, se crea la fila en la tabla `usuario`. |
 | **READ** | El perfil carga los datos del usuario desde la tabla `usuario` con fallback a `user_metadata`. |
-| **UPDATE** | El usuario puede cambiar nombre, teléfono, email y contraseña desde la sección "Mi cuenta". Requiere la policy `usuario_update_own` (ver `supabase/cuenta-y-catalogo.sql`). |
+| **UPDATE** | El usuario puede cambiar nombre, teléfono, email y contraseña desde la sección "Mi cuenta". El nombre y el teléfono se guardan con la RPC `actualizar_mi_perfil()`; el correo usa el flujo nativo de Supabase (con EmailJS como respaldo). Requiere las policies de `supabase/fix-cuenta.sql`. |
 | **DELETE** | Se llama a la RPC `eliminar_mi_cuenta()`, que borra el registro de `auth.users` y, por CASCADE, la fila de `usuario`. Como respaldo se mantiene el trigger que borra de Auth al borrar de `usuario`. |
 
 ### Solicitudes de visita (web + app)

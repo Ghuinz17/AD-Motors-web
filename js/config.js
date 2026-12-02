@@ -12,7 +12,8 @@ const EMAILJS_PUBLIC_KEY              = 'UM986XzXpgyzXW_vs';
 const EMAILJS_SERVICE_ID              = 'service_58ve2lo';
 const EMAILJS_TEMPLATE_VISITA_CLIENTE = 'template_du605di';
 
-// Cambio de correo: usa la plantilla unificada por defecto. Si creas una
+// Cambio de correo: solo se usa como RESPALDO si el envío nativo de
+// Supabase falla. Usa la plantilla unificada por defecto; si creas una
 // plantilla específica en EmailJS, cambia solo este ID.
 const EMAILJS_TEMPLATE_CAMBIO_EMAIL = 'template_du605di';
 

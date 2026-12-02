@@ -160,14 +160,24 @@ async function handleSolicitarVisita() {
     setTimeout(() => window.location.href = `auth.html?redirect=${encodeURIComponent(window.location.href)}`, 1500);
     return;
   }
-  // Pre-rellenar nombre y teléfono si existen
-  const { data } = await db.from('usuario').select('nombre,phone').eq('id_usuario', currentUser.id).single();
-  if (data) {
-    const nameInp = document.getElementById('visitaNombre');
-    const telInp  = document.getElementById('visitaTelefono');
-    if (nameInp && data.nombre) nameInp.value = data.nombre;
-    if (telInp  && data.phone)  telInp.value  = data.phone;
-  }
+  // Pre-rellenar nombre y teléfono. Si la tabla falla por RLS o no tiene
+  // fila, se usan los datos guardados en la sesión (user_metadata).
+  let perfil = null;
+  try {
+    const { data } = await db
+      .from('usuario')
+      .select('nombre,phone')
+      .eq('id_usuario', currentUser.id)
+      .maybeSingle();
+    perfil = data;
+  } catch { /* continuar con user_metadata */ }
+
+  const nombre = perfil?.nombre || currentUser.user_metadata?.nombre || '';
+  const telefono = normalizarTelefono(perfil?.phone || currentUser.user_metadata?.phone || '');
+  const nameInp = document.getElementById('visitaNombre');
+  const telInp  = document.getElementById('visitaTelefono');
+  if (nameInp && nombre)   nameInp.value = nombre;
+  if (telInp  && telefono) telInp.value  = telefono;
 
   // Fecha mínima: mañana en hora local (no UTC)
   const hoy = new Date();

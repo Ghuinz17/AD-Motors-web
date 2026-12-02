@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Confirmando cuenta — AD Motor´s</title>
+  <title>Confirmando — AD Motor´s</title>
   <link rel="icon" href="../assets/admotors.png">
   <link rel="stylesheet" href="../css/base.css">
   <style>
@@ -68,8 +68,8 @@
       <!-- Estado: cargando -->
       <div id="stateLoading">
         <div class="spinner-big"></div>
-        <div class="confirm-title">Confirmando tu cuenta</div>
-        <div class="confirm-sub">Espera un momento, estamos verificando tu registro...</div>
+        <div class="confirm-title">Confirmando…</div>
+        <div class="confirm-sub">Espera un momento, estamos verificando el enlace...</div>
       </div>
 
       <!-- Estado: éxito -->
@@ -81,10 +81,10 @@
           Tu cuenta ha sido verificada correctamente. Ya puedes acceder a AD Motor´s y disfrutar de todos nuestros
           servicios.
         </div>
-        <a href="../index.html" class="btn btn-primary btn-full btn-lg">
+        <a href="../index.html" id="successHomeBtn" class="btn btn-primary btn-full btn-lg">
           🚗 Ir al catálogo de vehículos
         </a>
-        <a href="auth.html" class="btn btn-secondary btn-full" style="margin-top:.625rem">
+        <a href="auth.html" id="successLoginBtn" class="btn btn-secondary btn-full" style="margin-top:.625rem">
           Iniciar sesión
         </a>
       </div>
@@ -118,6 +118,19 @@
       const queryParams = new URLSearchParams(window.location.search);
       const get = (key) => hashParams.get(key) || queryParams.get(key);
 
+      // Marca guardada al solicitar el cambio de correo. Sirve para detectar
+      // el flujo PKCE, donde Supabase no añade ?type=email_change.
+      const pendingEmail = (() => {
+        try {
+          const raw = localStorage.getItem('ad_email_change_pending');
+          if (!raw) return '';
+          const data = JSON.parse(raw);
+          if (!data?.email || !data?.ts) return '';
+          if (Date.now() - Number(data.ts) > 24 * 60 * 60 * 1000) return '';
+          return String(data.email);
+        } catch { return ''; }
+      })();
+
       const decode = (value) => {
         if (!value) return '';
         try { return decodeURIComponent(value.replace(/\+/g, ' ')); }
@@ -148,10 +161,35 @@
         show('stateError');
       }
 
-      function ok(esCambioEmail) {
+      async function ok(esCambioEmail, nuevoEmail, usuario) {
         if (esCambioEmail) {
+          // Con "Secure email change" activo, Supabase exige confirmar desde
+          // el correo actual y desde el nuevo. Mientras new_email siga
+          // presente, solo se ha completado una de las dos confirmaciones.
+          const cambioPendiente = Boolean(usuario?.new_email) &&
+            String(usuario.new_email).toLowerCase() !== String(usuario.email || '').toLowerCase();
+
+          if (cambioPendiente) {
+            successTitle.textContent = 'Confirma también el otro correo';
+            successMsg.textContent = `Hemos verificado este enlace. Por seguridad, el cambio se completará cuando confirmes también desde el otro buzón (${usuario.email || 'tu correo actual'} y ${usuario.new_email}). Revisa ambos correos y pulsa el enlace.`;
+            document.getElementById('successHomeBtn')?.classList.add('hidden');
+            const loginBtn = document.getElementById('successLoginBtn');
+            if (loginBtn) {
+              loginBtn.href = 'perfil.html?tab=cuenta';
+              loginBtn.textContent = 'Volver a mi cuenta';
+            }
+            show('stateSuccess');
+            return;
+          }
+
           successTitle.textContent = '¡Correo actualizado!';
-          successMsg.textContent = 'Tu dirección de correo se ha cambiado correctamente. Ya puedes iniciar sesión con el nuevo correo.';
+          successMsg.textContent = nuevoEmail
+            ? `Tu dirección de correo se ha cambiado a ${nuevoEmail}. Ya puedes iniciar sesión con ella.`
+            : 'Tu dirección de correo se ha cambiado correctamente. Inicia sesión con el nuevo correo.';
+          try { localStorage.removeItem('ad_email_change_pending'); } catch { /* noop */ }
+          // El enlace nativo deja una sesión abierta con el correo nuevo;
+          // la cerramos para que el usuario entre con sus credenciales.
+          try { await db.auth.signOut(); } catch { /* noop */ }
         }
         show('stateSuccess');
         setTimeout(() => { window.location.href = esCambioEmail ? 'auth.html' : '../index.html'; }, 3000);
@@ -164,10 +202,7 @@
           const hash = await sha256Hex(tokenEmailJS);
           const { data: nuevoEmail, error } = await db.rpc('confirmar_cambio_email', { p_hash: hash });
           if (error) throw error;
-          successTitle.textContent = '¡Correo actualizado!';
-          successMsg.textContent = `Tu dirección de correo se ha cambiado a ${nuevoEmail || 'la nueva dirección'}. Ya puedes iniciar sesión con ella.`;
-          show('stateSuccess');
-          setTimeout(() => { window.location.href = 'auth.html'; }, 4000);
+          await ok(true, nuevoEmail);
         } catch (err) {
           const mensaje = String(err?.message || '');
           if (/registrad|duplicate|unique/i.test(mensaje)) {
@@ -192,41 +227,41 @@
         return;
       }
 
-      const esCambioEmail = String(type || '').toLowerCase().includes('email_change');
+      const esCambioEmail = String(type || '').toLowerCase().includes('email_change') || Boolean(pendingEmail);
 
       try {
         // 2) Formato actual de las plantillas de Supabase: token_hash + type.
         if (tokenHash) {
           const tipo = (type || 'email_change').toLowerCase();
-          const { error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: tipo });
+          const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: tipo });
           if (error) throw error;
-          ok(esCambioEmail);
+          await ok(esCambioEmail || Boolean(data?.user?.new_email), pendingEmail, data?.user);
           return;
         }
 
         // 3) Flujo PKCE: el correo trae ?code=... en lugar de token_hash.
         if (code) {
-          const { error } = await db.auth.exchangeCodeForSession(code);
+          const { data, error } = await db.auth.exchangeCodeForSession(code);
           if (error) throw error;
-          ok(esCambioEmail);
+          await ok(esCambioEmail || Boolean(data?.user?.new_email), pendingEmail, data?.user);
           return;
         }
 
         // 4) Plantillas antiguas: access_token + refresh_token en el hash.
         if (accessToken) {
-          const { error } = await db.auth.setSession({
+          const { data, error } = await db.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken || '',
           });
           if (error) throw error;
-          ok(esCambioEmail);
+          await ok(esCambioEmail || Boolean(data?.user?.new_email), pendingEmail, data?.user);
           return;
         }
 
         // 5) El usuario ya tiene sesión (p. ej. volvió a cargar la página).
         const { data: { session } } = await db.auth.getSession();
         if (session) {
-          ok(esCambioEmail);
+          await ok(esCambioEmail || Boolean(session.user?.new_email), pendingEmail, session.user);
         } else {
           fail();
         }

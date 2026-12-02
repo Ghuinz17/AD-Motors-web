@@ -126,27 +126,27 @@ CREATE POLICY "solicitudes_insert" ON solicitudes_revision FOR INSERT WITH CHECK
 CREATE POLICY "solicitudes_update" ON solicitudes_revision FOR UPDATE USING (true) WITH CHECK (true);
 ```
 
-### 2.3.1 Cuenta de usuario, nuevos campos y orden
+### 2.3.1 Cuenta de usuario y permisos
 
-Después de las policies anteriores, ejecuta también [`supabase/cuenta-y-catalogo.sql`](../supabase/cuenta-y-catalogo.sql). Este script:
+Después de las policies anteriores, ejecuta también [`supabase/fix-cuenta.sql`](../supabase/fix-cuenta.sql). Este script:
 
-- restaura las policies `usuario_update_own` y `usuario_delete_own` (junto con las de inserción/lectura y sus versiones de administrador) para que el usuario pueda cambiar sus datos y eliminar su cuenta;
-- crea la RPC `eliminar_mi_cuenta()` que borra el usuario de Auth;
-- añade `transmision`, `potencia` y `orden` si no existen, y concede permisos sobre las columnas nuevas (importante si se usaron `grant` columna por columna);
-- crea la RPC `reordenar_vehiculos(p_ids text[])`, que guarda de una sola vez el orden que el administrador ajusta arrastrando en el panel.
+- repara `es_admin()` para que se evalúe con permisos de propietario (`SECURITY DEFINER`);
+- restaura las policies `usuario_select_own`, `usuario_insert_own`, `usuario_update_own` y `usuario_delete_own` para que el usuario pueda leer y guardar sus datos sin errores de administrador;
+- crea la RPC `actualizar_mi_perfil(p_nombre, p_telefono)`, que actualiza solo la fila del usuario autenticado;
+- crea un trigger que mantiene `usuario.email` sincronizado cuando cambia el correo en Auth.
 
-Es idempotente: se puede volver a ejecutar sin perder datos.
+Es idempotente: se puede volver a ejecutar sin perder datos. El script guarda primero las RPC y las policies y, si el rol del SQL Editor no puede crear el trigger sobre `auth.users`, muestra un aviso y continúa sin abortar el script. La RPC `eliminar_mi_cuenta()` y el resto de funciones de catálogo deben existir ya en el proyecto; si instalas desde cero, créalas antes de probar el borrado de cuenta.
 
 #### Si sale `permission denied for table administradores`
 
-Significa que la función `es_admin()` se evalúa con los permisos del usuario en lugar de los del propietario, o que `authenticated` no puede leer `administradores`. Vuelve a ejecutar el script completo y comprueba:
+Significa que `es_admin()` se está evaluando con los permisos del usuario en lugar de los del propietario. Vuelve a ejecutar el script completo y comprueba:
 
 ```sql
-select has_table_privilege('authenticated', 'public.administradores', 'SELECT');
--- debe devolver true
-
-select proname, prosecdef from pg_proc where proname = 'es_admin';
+select proname, prosecdef, pg_get_userbyid(proowner) as propietario
+  from pg_proc
+ where proname = 'es_admin';
 -- prosecdef debe ser true (SECURITY DEFINER)
+-- el propietario debe ser un rol con acceso a public.administradores (postgres)
 ```
 
 Tras corregirlo, prueba a cambiar el teléfono desde **Mi cuenta**; el error debería desaparecer. Si usas un panel de administración, recuerda que `js/ui.js` también llama a `es_admin()` para mostrar el botón de administrador.
@@ -208,19 +208,36 @@ Ve a **Authentication → Email Templates** y pega el HTML de estos archivos:
 - **Password changed** → `cambiopass-supabase.html`
 - **Email changed** → `cambiocorreo-supabase.html` si la usas como notificación, o una plantilla propia
 
-El cambio de correo desde **Mi cuenta** **ya no usa** la plantilla **Change email** de Supabase: el enlace lo envía **EmailJS** con la plantilla unificada, así que no depende del SMTP de Gmail. Para activarlo:
+El cambio de correo desde **Mi cuenta** usa como vía principal el flujo nativo de Supabase: `db.auth.updateUser({ email }, { emailRedirectTo })`. Supabase envía el enlace de confirmación al nuevo correo usando el SMTP configurado. Por eso es importante que el envío de correos funcione; el aviso automático de **Password changed** sirve como prueba de que el SMTP está operativo.
 
-1. Ejecuta [`supabase/cambio-email-emailjs.sql`](../supabase/cambio-email-emailjs.sql) en el SQL Editor. Crea las columnas de solicitud pendiente, repara `es_admin()` y añade las RPC `solicitar_cambio_email()` y `confirmar_cambio_email()`. Ambas se ejecutan como propietario, por lo que no dependen de las políticas RLS que daban `permission denied for table administradores`.
-2. En `js/config.js`, `EMAILJS_TEMPLATE_CAMBIO_EMAIL` usa inicialmente la misma plantilla que las visitas (`template_du605di`). Si creas una plantilla específica en EmailJS, cambia solo ese ID.
-3. El enlace enviado apunta a `/confirm.html?emailjs_token=...`. Esa página calcula el SHA-256 del token y llama a la RPC; la BD guarda solo el hash y el enlace caduca en 24 horas y es de un solo uso.
+Con la opción **Secure email change** activada (es la opción por defecto), Supabase envía un enlace al correo actual y otro al nuevo, y el cambio solo se completa al confirmar ambos. La página `confirm.html` detecta si falta una confirmación y lo explica; no se debe desactivar salvo que se quiera permitir el cambio con un solo enlace.
 
-Los enlaces de **Confirm signup** y **Reset password** siguen pasando por `confirm.html`, que acepta `token_hash` + `type`, `code` (PKCE) y `access_token` + `refresh_token`. Añade a **Redirect URLs**:
+Requisitos para el flujo nativo:
+
+1. En **Authentication → Email Templates**, la plantilla **Change email address** debe existir y usar `{{ .ConfirmationURL }}`.
+2. En **Authentication → URL Configuration → Redirect URLs**, añade las direcciones de la web (ver más abajo).
+3. Si Supabase devuelve un error al enviar el correo, la web intenta el respaldo con EmailJS y las RPC `solicitar_cambio_email()` / `confirmar_cambio_email()`. Ese respaldo ya está instalado en el proyecto; si algún día se recrea la base de datos, hay que volver a crearlo.
+4. Si usas el respaldo de EmailJS, revisa en su panel que el campo **To Email** de la plantilla sea `{{to_email}}`. Si está fijado al correo del administrador, el enlace nunca llegará al cliente.
+5. `EMAILJS_TEMPLATE_CAMBIO_EMAIL` en `js/config.js` apunta inicialmente a la misma plantilla que las visitas (`template_du605di`). Si creas una plantilla específica, cambia solo ese ID.
+
+El correo nativo de Supabase vuelve a `pages/confirm.html`, que acepta `token_hash` + `type`, `code` (PKCE) y `access_token` + `refresh_token`. El respaldo de EmailJS vuelve a `pages/confirm.html?emailjs_token=...`; esa página calcula el SHA-256 del token y llama a la RPC. La BD guarda solo el hash y el enlace caduca en 24 horas y es de un solo uso.
+
+Los enlaces de **Confirm signup** y **Reset password** también pasan por `confirm.html`. Añade a **Redirect URLs**:
 
 ```text
 https://<tu-dominio>/confirm.html
 https://<tu-dominio>/pages/confirm.html
 https://<tu-dominio>/pages/perfil.html
 ```
+
+Para probar en local con Live Server, añade también la URL que uses (el puerto puede variar):
+
+```text
+http://localhost:5500/pages/confirm.html
+http://127.0.0.1:5500/pages/confirm.html
+```
+
+> **Aviso de contraseña cambiada:** Supabase envía un correo automático cada vez que se cambia la contraseña. Es un aviso de seguridad normal, no un error. Si quieres personalizarlo, edita la plantilla **Password changed**; si quieres desactivarlo, hazlo desde la configuración de Auth del proyecto.
 
 ---
 
@@ -248,6 +265,7 @@ const SUPABASE_ANON_KEY = decodeConfig('CLAVE_CODIFICADA_EN_BASE64');
 const EMAILJS_PUBLIC_KEY              = 'TU_PUBLIC_KEY';
 const EMAILJS_SERVICE_ID              = 'service_xxxxxxx';
 const EMAILJS_TEMPLATE_VISITA_CLIENTE = 'template_xxxxxxx';
+const EMAILJS_TEMPLATE_CAMBIO_EMAIL   = 'template_xxxxxxx'; // respaldo
 
 const EMAILJS_PUBLIC_KEY_SOPORTE  = 'TU_SEGUNDA_PUBLIC_KEY';
 const EMAILJS_SERVICE_ID_SOPORTE  = 'service_xxxxxxx';

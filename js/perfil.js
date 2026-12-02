@@ -33,15 +33,26 @@ async function initPerfil() {
     } catch { /* continuar con metadata */ }
   }
 
-  // Actualizar UI con datos reales si los tenemos
-  const nombre = userData?.nombre || metaNombre;
+  // Actualizar UI con datos reales si los tenemos.
+  // Damos prioridad a user_metadata porque es lo último que se guardó
+  // correctamente desde el perfil, incluso si la tabla no se pudo actualizar.
+  const nombre = user.user_metadata?.nombre || userData?.nombre || metaNombre;
   setValue('profileName',    nombre);
   setValue('profileInitial', nombre.charAt(0).toUpperCase());
 
   // Rellenar campos de edición
-  setVal('settingNombre',   userData?.nombre   || metaNombre);
-  setVal('settingTelefono', normalizarTelefono(userData?.phone || user.user_metadata?.phone || ''));
+  setVal('settingNombre',   user.user_metadata?.nombre || userData?.nombre || metaNombre);
+  setVal('settingTelefono', normalizarTelefono(user.user_metadata?.phone || userData?.phone || ''));
   setVal('settingEmail',    user.email);
+
+  // Si hay un cambio de correo pendiente de confirmar, avisar al cargar.
+  if (user.new_email) {
+    const aviso = document.getElementById('emailEnviadoAviso');
+    if (aviso) {
+      aviso.innerHTML = `<i class="fa-solid fa-circle-info" style="color:var(--primary);margin-right:.35rem"></i> Cambio pendiente a <strong>${escapeHtml(user.new_email)}</strong>. Revisa ese correo y el actual para confirmarlo.`;
+      aviso.classList.remove('hidden');
+    }
+  }
 
   // Activar tab según query param
   const tab = new URLSearchParams(window.location.search).get('tab') || 'solicitudes';
@@ -126,55 +137,159 @@ async function handleUpdatePerfil(e) {
   const nombre = document.getElementById('settingNombre')?.value.trim();
   const tel    = normalizarTelefono(document.getElementById('settingTelefono')?.value.trim());
 
-  if (!nombre) { showToast('Introduce tu nombre', 'error'); return; }
+  if (!nombre || nombre.length < 2) {
+    showToast('Introduce tu nombre completo', 'error');
+    return;
+  }
+  if (tel && !/^\+?\d{6,15}$/.test(tel)) {
+    showToast('Introduce un teléfono válido', 'error');
+    return;
+  }
 
   setLoading(btn, true);
   try {
     const { data: { user } } = await db.auth.getUser();
+    if (!user) throw new Error('Sesión caducada. Vuelve a iniciar sesión.');
 
-    // upsert por si la fila no existe todavía
-    const { error } = await db.from('usuario').upsert({
-      id_usuario: user.id,
-      nombre,
-      email: user.email,
-      phone: tel || '',
+    let guardado = false;
+    let ultimoError = null;
+
+    // 1) RPC con SECURITY DEFINER: no depende de las políticas RLS.
+    const { error: rpcError } = await db.rpc('actualizar_mi_perfil', {
+      p_nombre:   nombre,
+      p_telefono: tel,
     });
-    if (error) throw error;
 
-    // Actualizar también user_metadata para que el drawer lo muestre sin recargar
+    if (!rpcError) {
+      guardado = true;
+    } else {
+      ultimoError = rpcError;
+
+      // 2) Respaldo: actualizar la fila si ya existe.
+      const { data: actualizados, error: updateError } = await db
+        .from('usuario')
+        .update({ nombre, phone: tel || '', email: user.email })
+        .eq('id_usuario', user.id)
+        .select('id_usuario');
+
+      if (!updateError && actualizados?.length) {
+        guardado = true;
+      } else {
+        if (updateError) ultimoError = updateError;
+
+        // 3) Respaldo: crear la fila si no existía.
+        const { error: insertError } = await db.from('usuario').insert({
+          id_usuario: user.id,
+          nombre,
+          email:      user.email,
+          phone:      tel || '',
+        });
+        if (!insertError) guardado = true;
+        else ultimoError = insertError || ultimoError;
+      }
+    }
+
+    // Mantener la sesión y el drawer sincronizados aunque falle la tabla.
     const { error: metaError } = await db.auth.updateUser({ data: { nombre, phone: tel } });
-    if (metaError) showToast('Datos guardados, pero no se pudo refrescar la sesión: ' + metaError.message, 'info');
+    if (metaError) {
+      if (!guardado) throw metaError;
+      showToast('Datos guardados, pero no se pudo refrescar la sesión: ' + metaError.message, 'info');
+    }
 
     setValue('profileName', nombre);
     const initial = document.getElementById('profileInitial');
     if (initial) initial.textContent = nombre.charAt(0).toUpperCase();
-    showToast('Perfil actualizado', 'success');
-  } catch(err) { showToast('Error al actualizar: ' + err.message, 'error'); }
-  finally      { setLoading(btn, false); }
+    setVal('settingNombre', nombre);
+    setVal('settingTelefono', tel);
+
+    if (guardado) {
+      showToast('Perfil actualizado', 'success');
+    } else {
+      console.warn('No se pudo guardar el perfil en la tabla usuario:', ultimoError);
+      showToast('Tus datos se han guardado en la sesión, pero no en la ficha. Revisa la configuración de la base de datos.', 'info');
+    }
+  } catch(err) {
+    showToast('Error al actualizar: ' + (err?.message || 'No se pudo guardar'), 'error');
+  } finally {
+    setLoading(btn, false);
+  }
 }
 
 // ---- CAMBIAR EMAIL ----
-// El envío lo hace EmailJS (ya configurado para las visitas), no el SMTP de
-// Supabase. En la BD se guarda solo el hash del token; el token en claro va
-// únicamente dentro del enlace que recibe el nuevo correo.
+// Vía principal: flujo nativo de Supabase, que envía el enlace desde su SMTP.
+// Respaldo: RPC propia + EmailJS, por si el envío nativo falla.
 async function handleUpdateEmail(e) {
   e.preventDefault();
   const btn      = document.getElementById('btnUpdateEmail');
-  const newEmail = document.getElementById('settingEmail')?.value.trim();
+  const newEmail = document.getElementById('settingEmail')?.value.trim().toLowerCase();
   document.getElementById('emailEnviadoAviso')?.classList.add('hidden');
 
   if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
     showToast('Introduce un email válido', 'error'); return;
   }
 
+  const sugerencia = checkEmailTypo(newEmail);
+  if (sugerencia) {
+    const usuario = newEmail.split('@')[0];
+    showToast(`¿Quisiste decir ${usuario}@${sugerencia}?`, 'error');
+    return;
+  }
+
   const { data: { user } } = await db.auth.getUser();
   if (!user) { showToast('Sesión caducada. Vuelve a iniciar sesión.', 'error'); return; }
-  if (newEmail === user.email) {
+  if (newEmail === String(user.email || '').toLowerCase()) {
     showToast('El email es el mismo que el actual', 'error'); return;
   }
 
   setLoading(btn, true);
   try {
+    // Marca local para que confirm.html identifique el cambio de correo
+    // incluso cuando Supabase usa el flujo PKCE (?code=... sin type).
+    try {
+      localStorage.setItem('ad_email_change_pending', JSON.stringify({
+        email: newEmail,
+        ts:    Date.now(),
+      }));
+    } catch { /* almacenamiento no disponible */ }
+
+    // 1) Flujo nativo de Supabase. El enlace vuelve a confirm.html.
+    const redirectTo = new URL('confirm.html', window.location.href).href;
+    const { data, error: nativeError } = await db.auth.updateUser(
+      { email: newEmail },
+      { emailRedirectTo: redirectTo },
+    );
+
+    if (!nativeError) {
+      // Si la confirmación por correo está desactivada, el cambio es inmediato.
+      if (String(data?.user?.email || '').toLowerCase() === newEmail) {
+        try {
+          await db.from('usuario').update({ email: newEmail }).eq('id_usuario', user.id);
+        } catch { /* el trigger de la BD también sincroniza el correo */ }
+        setVal('settingEmail', newEmail);
+        setValue('profileEmail', newEmail);
+        try { localStorage.removeItem('ad_email_change_pending'); } catch { /* noop */ }
+        showToast('Correo actualizado correctamente', 'success');
+      } else {
+        document.getElementById('emailEnviadoAviso')?.classList.remove('hidden');
+        showToast('Revisa la bandeja del nuevo correo — te hemos enviado un enlace de confirmación', 'success');
+      }
+      return;
+    }
+
+    const nativeMsg = String(nativeError.message || '');
+    if (/already|registrad|exists|duplicate|unique/i.test(nativeMsg)) {
+      throw new Error('Ese correo ya está registrado en otra cuenta. Elige otro.');
+    }
+    if (/rate limit|too many|demasiad/i.test(nativeMsg)) {
+      throw new Error('Has solicitado demasiados cambios seguidos. Espera unos minutos e inténtalo de nuevo.');
+    }
+    if (/reauthenticat|aal2|mfa|factor/i.test(nativeMsg)) {
+      throw new Error('Por seguridad, vuelve a iniciar sesión y solicita el cambio de nuevo.');
+    }
+
+    // 2) Respaldo: RPC propia + EmailJS.
+    console.warn('El envío nativo de Supabase falló; se prueba EmailJS:', nativeError);
+
     // Token aleatorio de 64 hexadecimales y su hash SHA-256.
     const bytes = new Uint8Array(32);
     crypto.getRandomValues(bytes);
@@ -189,7 +304,7 @@ async function handleUpdateEmail(e) {
     });
     if (error) throw error;
 
-    const enlace = `${window.location.origin}/confirm.html?emailjs_token=${encodeURIComponent(token)}`;
+    const enlace = new URL('confirm.html?emailjs_token=' + encodeURIComponent(token), window.location.href).href;
     const nombre = user.user_metadata?.nombre || user.email?.split('@')[0] || 'Usuario';
 
     try {
@@ -210,12 +325,13 @@ async function handleUpdateEmail(e) {
         fecha_solicitud: new Date().toLocaleString('es-ES'),
       });
     } catch (emailErr) {
-      throw new Error('El cambio se ha guardado, pero no se pudo enviar el correo con EmailJS. Vuelve a intentarlo.');
+      throw new Error('No se pudo enviar el correo de confirmación. Inténtalo de nuevo en unos minutos.');
     }
 
     document.getElementById('emailEnviadoAviso')?.classList.remove('hidden');
     showToast('Revisa tu bandeja de entrada — se ha enviado un enlace de confirmación al nuevo correo', 'success');
   } catch(err) {
+    try { localStorage.removeItem('ad_email_change_pending'); } catch { /* noop */ }
     showToast('Error: ' + (err?.message || 'No se pudo solicitar el cambio'), 'error');
   } finally { setLoading(btn, false); }
 }
@@ -246,8 +362,11 @@ async function handleUpdatePassword(e) {
 
 // ---- ELIMINAR CUENTA ----
 async function handleDeleteAccount() {
-  const confirmText = document.getElementById('deleteConfirmInput')?.value.trim();
-  if (confirmText !== 'ELIMINAR') { showToast('Escribe ELIMINAR para confirmar', 'error'); return; }
+  const confirmText = document.getElementById('deleteConfirmInput')?.value.trim().toUpperCase();
+  if (confirmText !== 'ELIMINAR') {
+    showToast('Escribe ELIMINAR para confirmar (no importan las mayúsculas)', 'error');
+    return;
+  }
 
   const btn = document.getElementById('btnDeleteConfirm');
   setLoading(btn, true);
