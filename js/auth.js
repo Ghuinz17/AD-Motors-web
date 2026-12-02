@@ -134,12 +134,12 @@ function validateRegister() {
     ok = false;
   }
   const minDigitos = prefijo === "34" ? 9 : 6;
-  if (!telefono || !/^\d+$/.test(telefono) || telefono.length < minDigitos || telefono.length > 15) {
+  if (!telefono || !/^\d+$/.test(telefono) || telefono.length < minDigitos || telefono.length > 9) {
     showError(
       "regTelefono",
       prefijo === "34"
         ? "Introduce un teléfono de 9 dígitos (sin +34)"
-        : "Introduce un teléfono válido (6-15 dígitos)",
+        : "Introduce un teléfono válido (6-9 dígitos)",
     );
     ok = false;
   }
@@ -262,8 +262,12 @@ async function handleRegister(e) {
   } catch (err) {
     const status = Number(err?.status || err?.statusCode || 0);
     const msg    = String(err?.message || '');
-    if (status === 500 || status === 504 || /sending (confirmation|magic link|recovery) email|timed out|timeout/i.test(msg)) {
-      showToast('No se pudo enviar el correo. Revisa el SMTP de Supabase o inténtalo en unos minutos.', 'error');
+    if (/email[_ ]address[_ ]not[_ ]authorized/i.test(msg)) {
+      showToast('El SMTP integrado de Supabase solo envía a miembros del equipo. Configura un SMTP propio en Authentication → Emails → SMTP Settings.', 'error');
+    } else if (/rate limit|too many|over_email_send_rate_limit/i.test(msg) || status === 429) {
+      showToast('Has solicitado demasiados correos. Espera unos minutos e inténtalo de nuevo.', 'error');
+    } else if (status === 500 || status === 504 || /sending (confirmation|magic link|recovery) email|timed out|timeout/i.test(msg)) {
+      showToast('No se pudo enviar el correo de confirmación. Revisa el SMTP de Supabase (Authentication → Emails → SMTP Settings).', 'error');
     } else {
       showToast('Error: ' + msg, 'error');
     }
@@ -503,10 +507,11 @@ document.addEventListener("DOMContentLoaded", () => {
     input.addEventListener("input", (e) => {
       const cursor = e.target.selectionStart;
       const soloDigitos = e.target.id === "regTelefono";
-      const clean = e.target.value.replace(
+      let clean = e.target.value.replace(
         soloDigitos ? /[^0-9]/g : /[^0-9+\s]/g,
         "",
       );
+      if (soloDigitos) clean = clean.slice(0, 9);
       if (e.target.value !== clean) {
         e.target.value = clean;
         // Restaurar posición del cursor
