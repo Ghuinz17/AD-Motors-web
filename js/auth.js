@@ -187,6 +187,19 @@ function validateLogin() {
 let pendingNombre = "";
 let pendingTel = "";
 
+// Crea la ficha del usuario en public.usuario. No bloquea el registro si falla:
+// la sesión ya es válida y el perfil se puede completar después.
+async function guardarPerfilInicial(user, nombre, tel) {
+  if (!user) return;
+  const { error } = await db.from("usuario").upsert({
+    id_usuario: user.id,
+    nombre: nombre || user.user_metadata?.nombre || "",
+    email: user.email,
+    phone: normalizarTelefono(tel || user.user_metadata?.phone || ""),
+  });
+  if (error) console.warn("No se pudo guardar el perfil inicial:", error);
+}
+
 async function handleRegister(e) {
   e.preventDefault();
   if (!validateRegister()) return;
@@ -225,10 +238,23 @@ async function handleRegister(e) {
       throw error;
     }
 
-    // Si el usuario ya existía sin confirmar, Supabase devuelve identities vacío
-    // En ese caso reenviar el OTP manualmente
+    // Si "Confirm email" está desactivado en Supabase, signUp ya devuelve
+    // sesión: no hay código que pedir y el usuario puede entrar directamente.
+    if (data?.session) {
+      await guardarPerfilInicial(data.user, nombre, tel);
+      showToast("¡Cuenta creada! Bienvenido", "success");
+      setTimeout(() => {
+        const r = new URLSearchParams(window.location.search).get("redirect");
+        window.location.href = r || "../index.html";
+      }, 1200);
+      return;
+    }
+
+    // Si el usuario ya existía sin confirmar, Supabase devuelve identities vacío.
+    // Reenviamos el código y comprobamos el error (por ejemplo, SMTP caído).
     if (data?.user && data.user.identities?.length === 0) {
-      await db.auth.resend({ type: "signup", email });
+      const { error: resendError } = await db.auth.resend({ type: "signup", email });
+      if (resendError) throw resendError;
     }
 
     showOtpStep();
@@ -267,7 +293,7 @@ async function handleLogin(e) {
     else if (err.message?.includes("Email not confirmed")) {
       pendingEmail = email;
       showOtpStep();
-      showToast("Confirma tu email primero", "info");
+      showToast("Confirma tu email. Si el código caducó, pulsa Reenviar código.", "info");
     } else showToast("Error: " + err.message, "error");
   } finally {
     setLoading(btn, false);
@@ -362,19 +388,9 @@ async function handleVerifyOtp(e) {
 
     const user = data?.user;
     if (user) {
-      // Usamos las variables globales o
       const nombreFinal = pendingNombre || user.user_metadata?.nombre || "";
-      const telFinal = normalizarTelefono(
-        pendingTel || user.user_metadata?.phone || "",
-      );
-
-      // Inserción en la tabla de base de datos
-      await db.from("usuario").upsert({
-        id_usuario: user.id, // Sincroniza con el UID de Auth
-        nombre: nombreFinal,
-        email: user.email,
-        phone: telFinal,
-      });
+      const telFinal = pendingTel || user.user_metadata?.phone || "";
+      await guardarPerfilInicial(user, nombreFinal, telFinal);
     }
 
     showToast("¡Cuenta verificada! Bienvenido", "success");
@@ -399,7 +415,8 @@ async function handleResendOtp() {
   const btn = document.getElementById("btnResendOtp");
   btn.disabled = true;
   try {
-    await db.auth.resend({ type: "signup", email: pendingEmail });
+    const { error } = await db.auth.resend({ type: "signup", email: pendingEmail });
+    if (error) throw error;
     showToast("Código reenviado", "success");
     let s = 60;
     btn.textContent = `Reenviar (${s}s)`;
@@ -412,8 +429,15 @@ async function handleResendOtp() {
         btn.disabled = false;
       }
     }, 1000);
-  } catch {
-    showToast("Error al reenviar", "error");
+  } catch (err) {
+    const msg = String(err?.message || "");
+    if (/rate limit|too many|demasiad/i.test(msg)) {
+      showToast("Has pedido demasiados códigos. Espera unos minutos.", "error");
+    } else if (/smtp|sending|confirmation email|timeout/i.test(msg) || Number(err?.status) === 500) {
+      showToast("No se pudo enviar el correo. Revisa el SMTP de Supabase.", "error");
+    } else {
+      showToast("Error al reenviar: " + (msg || "inténtalo de nuevo"), "error");
+    }
     btn.disabled = false;
   }
 }

@@ -174,32 +174,57 @@ CREATE TRIGGER on_usuario_deleted
 2. Crea un bucket llamado `ad-motors-images`.
 3. Marca la opción **Public bucket**.
 
-### 2.6 Configurar SMTP para emails del backend
+### 2.6 Configurar SMTP para los correos de Auth
 
-1. Ve a **Authentication → Settings → SMTP**.
-2. Activa el SMTP personalizado y rellena:
-   - Host: `smtp.gmail.com`
-   - Puerto: `587`
-   - Usuario: tu email de Gmail
-   - Contraseña: contraseña de aplicación de Google
-   - Nombre del remitente: `AD Motors`
+Los correos de **registro**, **recuperación de contraseña** y **cambio de correo** los envía Supabase Auth, no EmailJS. Si no configuras un SMTP propio, Supabase usa un servicio de pruebas que:
 
-#### Si sale `Error sending email change email` (500)
+- solo entrega a las direcciones que son miembros del equipo del proyecto;
+- está limitado a 2 correos por hora.
 
-Supabase oculta el motivo real y solo devuelve ese mensaje genérico. Para ver la causa:
+Por eso un usuario real puede registrarse y no recibir nunca el código, o recibir `Email address not authorized`.
+
+1. Ve a **Authentication → Emails → SMTP Settings**.
+2. Activa **Enable custom SMTP** y rellena los datos del proveedor:
+   - **Sender email**: una dirección que el proveedor te permita usar.
+   - **Sender name**: `AD Motors`.
+   - **Host**, **Port**, **Username** y **Password**: los del proveedor.
+   - Usa el puerto `587` (STARTTLS) o `465` (SSL). Evita el `25`.
+3. Guarda y prueba un registro con un correo que **no** pertenezca a tu equipo de Supabase.
+4. Revisa **Authentication → Rate Limits**: con SMTP propio el límite inicial es 30 correos/hora. Súbelo si lo necesitas.
+
+#### Gmail
+
+- Activa la verificación en dos pasos en la cuenta de Google.
+- Crea una **contraseña de aplicación** de 16 caracteres y úsala como contraseña SMTP. La contraseña normal de Gmail no funciona.
+- Host `smtp.gmail.com`, puerto `587`, usuario el correo completo y remitente el mismo correo.
+- Gmail limita el envío masivo (unos 500 destinatarios al día). Para producción es mejor un proveedor transaccional con dominio verificado (Resend, Brevo, SendGrid, Postmark, etc.).
+
+#### Comprueba la longitud del código
+
+La pantalla de verificación de `pages/auth.html` tiene **8 casillas**. En **Authentication → Sign In / Providers → Email → OTP Settings**, pon **OTP Length** en `8`. Si el proyecto usa 6 dígitos, el código correcto se marcará como incorrecto y el registro no se completará.
+
+#### Si sale `Error sending confirmation email` o `Error sending email change email` (500)
+
+Supabase oculta el motivo real y solo devuelve ese mensaje genérico. El registro puede haberse creado igualmente. Para ver la causa:
 
 1. Ve a **Logs** en el panel de Supabase.
 2. Filtra **Log Type: Auth** y **Level: error** (importante: no **Edge**).
-3. Abre la línea del `PUT /auth/v1/user` y mira el campo `error` del **Raw JSON**.
+3. Abre la línea del `POST /auth/v1/signup` (o `PUT /auth/v1/user` si es un cambio de correo) y mira el campo `error` del **Raw JSON**.
 
 Causas habituales según ese campo:
 
-- `535 …` → usuario/contraseña SMTP incorrectos (genera una contraseña de aplicación nueva en Gmail).
+- `535 …` → usuario/contraseña SMTP incorrectos (en Gmail, genera una contraseña de aplicación nueva).
 - `550 …` → el remitente no está verificado o el proveedor rechaza el destino.
 - `4xx` → límite temporal de envío; espera y vuelve a intentarlo.
 - `unencrypted connection` o errores TLS → usa el puerto `587` con STARTTLS o `465`.
+- `email_address_not_authorized` → sigues con el SMTP integrado; configura el propio.
+- `over_email_send_rate_limit` / 429 → has agotado el límite (2/hora integrado, 30/hora propio por defecto).
 
-Tras corregirlo, solicita un enlace nuevo desde **Mi cuenta**: el intento anterior que falló ya no sirve.
+Si el intento falló después de crear el usuario, en **Authentication → Users** puede aparecer como no confirmado. Bórralo o, una vez arreglado el SMTP, pulsa **Reenviar código** en la web.
+
+Tras corregirlo, prueba de nuevo el registro o solicita un enlace nuevo desde **Mi cuenta** si era un cambio de correo: el intento anterior que falló ya no sirve.
+
+> **Prueba rápida sin correo:** puedes desactivar **Confirm email** en **Authentication → Sign In / Providers → Email**. La web detecta que `signUp` devuelve sesión y entra directamente, sin pedir OTP. No lo dejes así en producción: permitiría registros con correos falsos.
 
 ### 2.7 Configurar plantillas de email en el backend
 
