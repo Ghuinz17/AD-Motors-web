@@ -91,9 +91,9 @@ Solo se pueden solicitar visitas de vehículos disponibles. Además, el teléfon
 1. Ve al menú y accede a **Mi cuenta**.
 2. Selecciona la pestaña **Mi cuenta**.
 3. Desde aquí puedes:
-   - Cambiar tu nombre y teléfono (pulsa **Guardar cambios**).
-   - Cambiar tu dirección de correo electrónico (recibirás un enlace de confirmación en el nuevo email).
-   - Cambiar tu contraseña.
+   - Cambiar tu nombre y teléfono (pulsa **Guardar cambios**). Si cambias el teléfono, recibirás un correo con un botón para confirmar el cambio.
+   - Cambiar tu dirección de correo electrónico (recibirás un correo en el nuevo buzón; el cambio se aplica al pulsar el botón de confirmación).
+   - Cambiar tu contraseña (recibirás un aviso de seguridad con un botón para confirmar el cambio).
    - Eliminar tu cuenta (acción irreversible — se borrarán todos tus datos).
 
 ---

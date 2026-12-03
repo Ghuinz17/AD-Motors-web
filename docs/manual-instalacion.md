@@ -176,7 +176,7 @@ CREATE TRIGGER on_usuario_deleted
 
 ### 2.6 Configurar SMTP para los correos de Auth
 
-Los correos de **registro**, **recuperación de contraseña** y **cambio de correo** los envía Supabase Auth, no EmailJS. Si no configuras un SMTP propio, Supabase usa un servicio de pruebas que:
+Los correos de **registro**, **recuperación de contraseña**, **cambio de correo**, **cambio de contraseña** y **confirmación del teléfono** los envía Supabase Auth, no EmailJS. Si no configuras un SMTP propio, Supabase usa un servicio de pruebas que:
 
 - solo entrega a las direcciones que son miembros del equipo del proyecto;
 - está limitado a 2 correos por hora.
@@ -222,51 +222,108 @@ Causas habituales según ese campo:
 
 Si el intento falló después de crear el usuario, en **Authentication → Users** puede aparecer como no confirmado. Bórralo o, una vez arreglado el SMTP, pulsa **Reenviar código** en la web.
 
-Tras corregirlo, prueba de nuevo el registro o solicita un enlace nuevo desde **Mi cuenta** si era un cambio de correo: el intento anterior que falló ya no sirve.
+Tras corregirlo, prueba de nuevo el registro o solicita un correo nuevo desde **Mi cuenta** si era un cambio: el intento anterior que falló ya no sirve.
 
 > **Prueba rápida sin correo:** puedes desactivar **Confirm email** en **Authentication → Sign In / Providers → Email**. La web detecta que `signUp` devuelve sesión y entra directamente, sin pedir OTP. No lo dejes así en producción: permitiría registros con correos falsos.
 
 ### 2.7 Configurar plantillas de email en el backend
 
-Ve a **Authentication → Email Templates** y pega el HTML de estos archivos:
-- **Confirm signup** → `confirm-supabase.html`
-- **Password changed** → `cambiopass-supabase.html`
-- **Email changed** → `cambiocorreo-supabase.html` si la usas como notificación, o una plantilla propia
+Los correos de cuenta (**registro**, **cambio de correo**, **cambio de contraseña** y **confirmación del teléfono**) los envía **Supabase Auth** usando el SMTP configurado. EmailJS queda reservado para las visitas y el formulario de soporte: el cambio de correo ya no usa EmailJS.
 
-El cambio de correo desde **Mi cuenta** usa como vía principal el flujo nativo de Supabase: `db.auth.updateUser({ email }, { emailRedirectTo })`. Supabase envía el enlace de confirmación al nuevo correo usando el SMTP configurado. Por eso es importante que el envío de correos funcione; el aviso automático de **Password changed** sirve como prueba de que el SMTP está operativo.
+Ve a **Authentication → Emails → Email Templates** y revisa estas plantillas. Las notificaciones de seguridad (**Password changed**, **Email address changed**) solo se envían si están activadas en esa sección; si no ves la opción, revisa que las plantillas de notificaciones de seguridad estén disponibles en tu proyecto.
 
-Con la opción **Secure email change** activada (es la opción por defecto), Supabase envía un enlace al correo actual y otro al nuevo, y el cambio solo se completa al confirmar ambos. La página `confirm.html` detecta si falta una confirmación y lo explica; no se debe desactivar salvo que se quiera permitir el cambio con un solo enlace.
+#### Confirm signup (registro)
 
-Requisitos para el flujo nativo:
+Debe incluir el código de 8 dígitos `{{ .Token }}`. Es el código que el usuario escribe en las 8 casillas de `pages/auth.html`.
 
-1. En **Authentication → Email Templates**, la plantilla **Change email address** debe existir y usar `{{ .ConfirmationURL }}`.
-2. En **Authentication → URL Configuration → Redirect URLs**, añade las direcciones de la web (ver más abajo).
-3. Si Supabase devuelve un error al enviar el correo, la web intenta el respaldo con EmailJS y las RPC `solicitar_cambio_email()` / `confirmar_cambio_email()`. Ese respaldo ya está instalado en el proyecto; si algún día se recrea la base de datos, hay que volver a crearlo.
-4. Si usas el respaldo de EmailJS, revisa en su panel que el campo **To Email** de la plantilla sea `{{to_email}}`. Si está fijado al correo del administrador, el enlace nunca llegará al cliente.
-5. `EMAILJS_TEMPLATE_CAMBIO_EMAIL` en `js/config.js` apunta inicialmente a la misma plantilla que las visitas (`template_du605di`). Si creas una plantilla específica, cambia solo ese ID.
+#### Change email address (cambio de correo)
 
-El correo nativo de Supabase vuelve a `pages/confirm.html`, que acepta `token_hash` + `type`, `code` (PKCE) y `access_token` + `refresh_token`. El respaldo de EmailJS vuelve a `pages/confirm.html?emailjs_token=...`; esa página calcula el SHA-256 del token y llama a la RPC. La BD guarda solo el hash y el enlace caduca en 24 horas y es de un solo uso.
+Debe incluir un botón con `{{ .ConfirmationURL }}`:
 
-Los enlaces de **Confirm signup** y **Reset password** también pasan por `confirm.html`. Añade a **Redirect URLs**:
+```html
+<p>Has solicitado cambiar el correo de tu cuenta de AD Motor´s.</p>
+<p>
+  <a href="{{ .ConfirmationURL }}"
+     style="display:inline-block;padding:12px 24px;background:#e63946;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
+    Confirmar nuevo correo
+  </a>
+</p>
+<p>Si no has sido tú, ignora este mensaje.</p>
+```
+
+- El enlace vuelve a `pages/confirm.html?ok=correo`, que muestra la pantalla de proceso completado y redirige a Mi cuenta.
+- En **Authentication → Sign In / Providers → Email**, desactiva **Secure email change** si quieres que baste con un solo botón. Si la dejas activa, Supabase enviará un correo al buzón actual y otro al nuevo, y habrá que confirmar ambos.
+
+#### Password changed (contraseña)
+
+Activa el aviso **Password changed** en **Authentication → Emails**; es el correo que se envía al cambiar la contraseña. Añade un botón a la pantalla de confirmación:
+
+```html
+<p>Tu contraseña se ha cambiado correctamente.</p>
+<p>
+  <a href="{{ .SiteURL }}/pages/confirm.html?ok=password"
+     style="display:inline-block;padding:12px 24px;background:#e63946;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
+    Confirmar cambio
+  </a>
+</p>
+<p>Si no has sido tú, restablece la contraseña y contacta con soporte.</p>
+```
+
+La web no envía un segundo correo de contraseña: usa este aviso de Supabase. `pages/confirm.html?ok=password` muestra el proceso completado y vuelve a Mi cuenta.
+
+> **Site URL:** en **Authentication → URL Configuration**, `Site URL` debe ser la raíz del sitio (`https://<tu-dominio>`), no una página concreta como `index.html`. La plantilla de contraseña usa `{{ .SiteURL }}` para construir el botón.
+
+> **Secure password change:** si está activado, Supabase puede pedir un código de reautenticación cuando la sesión tiene más de 24 horas. Como este flujo no usa códigos numéricos, desactívalo si quieres que el cambio de contraseña se aplique directamente y solo se envíe el aviso con el botón.
+
+#### Magic Link or OTP (confirmación del teléfono)
+
+El teléfono se guarda en `public.usuario.phone`, no en `auth.users.phone`, así que la notificación **Phone number changed** no se dispara. Para enviar el botón de confirmación, la web usa `db.auth.signInWithOtp()` con la plantilla **Magic Link** (en el panel puede aparecer como **Magic Link or OTP**). Configúrala con un botón y sin código numérico:
+
+```html
+<p>Se ha actualizado el teléfono de tu cuenta de AD Motor´s.</p>
+<p>
+  <a href="{{ .ConfirmationURL }}"
+     style="display:inline-block;padding:12px 24px;background:#e63946;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
+    Confirmar cambio de teléfono
+  </a>
+</p>
+<p>Si no has sido tú, contacta con soporte.</p>
+```
+
+- No incluyas `{{ .Token }}` si no quieres que aparezca un código numérico.
+- El enlace vuelve a `pages/confirm.html?ok=telefono`, muestra el proceso completado y redirige a Mi cuenta.
+- Esta plantilla también se usa para el login sin contraseña; la web no ofrece ese login, así que puedes personalizarla como confirmación de cambios.
+
+#### Redirect URLs
+
+Añade a **Authentication → URL Configuration → Redirect URLs**:
 
 ```text
 https://<tu-dominio>/confirm.html
+https://<tu-dominio>/confirm.html**
 https://<tu-dominio>/pages/confirm.html
+https://<tu-dominio>/pages/confirm.html**
 https://<tu-dominio>/pages/perfil.html
 ```
 
-Para probar en local con Live Server, añade también la URL que uses (el puerto puede variar):
+Para probar en local con Live Server, añade también las URLs que uses (el puerto puede variar):
 
 ```text
 http://localhost:5500/pages/confirm.html
+http://localhost:5500/pages/confirm.html**
 http://127.0.0.1:5500/pages/confirm.html
+http://127.0.0.1:5500/pages/confirm.html**
 ```
 
-> **Aviso de contraseña cambiada:** Supabase envía un correo automático cada vez que se cambia la contraseña. Es un aviso de seguridad normal, no un error. Si quieres personalizarlo, edita la plantilla **Password changed**; si quieres desactivarlo, hazlo desde la configuración de Auth del proyecto.
+> **Aviso de correo cambiado:** si tienes activado **Email address changed**, Supabase enviará además un aviso al correo anterior cuando se complete el cambio. Es una medida de seguridad; puedes dejarlo o desactivarlo si prefieres recibir solo el correo de confirmación.
+
+> **`Auth session missing!`:** este error aparece cuando se abre un enlace caducado, ya usado o en otro navegador. La página `confirm.html` lo explica y pide solicitar un enlace nuevo. No se debe a un fallo del SMTP.
 
 ---
 
-## 3. Configurar el envío de correos
+## 3. Configurar EmailJS (visitas y soporte)
+
+Los correos de **cuenta** (registro, cambios de correo/contraseña/teléfono y recuperación) no usan EmailJS: se configuran en la sección 2.7 con Supabase Auth. EmailJS solo se usa para las visitas y el formulario de soporte.
 
 1. Crea una cuenta en tu proveedor de correo transaccional.
 2. Ve a **Email Services** y conecta tu cuenta de Gmail.
@@ -290,7 +347,6 @@ const SUPABASE_ANON_KEY = decodeConfig('CLAVE_CODIFICADA_EN_BASE64');
 const EMAILJS_PUBLIC_KEY              = 'TU_PUBLIC_KEY';
 const EMAILJS_SERVICE_ID              = 'service_xxxxxxx';
 const EMAILJS_TEMPLATE_VISITA_CLIENTE = 'template_xxxxxxx';
-const EMAILJS_TEMPLATE_CAMBIO_EMAIL   = 'template_xxxxxxx'; // respaldo
 
 const EMAILJS_PUBLIC_KEY_SOPORTE  = 'TU_SEGUNDA_PUBLIC_KEY';
 const EMAILJS_SERVICE_ID_SOPORTE  = 'service_xxxxxxx';

@@ -1,5 +1,7 @@
 // Solicitudes y ajustes de cuenta
 
+let telefonoActual = ''; // último teléfono guardado, para detectar cambios
+
 async function initPerfil() {
   const { data: { user } } = await db.auth.getUser();
   if (!user) { window.location.href = 'auth.html?redirect=perfil.html'; return; }
@@ -41,15 +43,16 @@ async function initPerfil() {
   setValue('profileInitial', nombre.charAt(0).toUpperCase());
 
   // Rellenar campos de edición
+  telefonoActual = normalizarTelefono(user.user_metadata?.phone || userData?.phone || '');
   setVal('settingNombre',   user.user_metadata?.nombre || userData?.nombre || metaNombre);
-  setVal('settingTelefono', normalizarTelefono(user.user_metadata?.phone || userData?.phone || ''));
+  setVal('settingTelefono', telefonoActual);
   setVal('settingEmail',    user.email);
 
   // Si hay un cambio de correo pendiente de confirmar, avisar al cargar.
   if (user.new_email) {
     const aviso = document.getElementById('emailEnviadoAviso');
     if (aviso) {
-      aviso.innerHTML = `<i class="fa-solid fa-circle-info" style="color:var(--primary);margin-right:.35rem"></i> Cambio pendiente a <strong>${escapeHtml(user.new_email)}</strong>. Revisa ese correo y el actual para confirmarlo.`;
+      aviso.innerHTML = `<i class="fa-solid fa-circle-info" style="color:var(--primary);margin-right:.35rem"></i> Cambio pendiente a <strong>${escapeHtml(user.new_email)}</strong>. Abre ese correo y pulsa el botón de confirmación.`;
       aviso.classList.remove('hidden');
     }
   }
@@ -64,6 +67,36 @@ async function initPerfil() {
 
 function setValue(id, val) { const el=document.getElementById(id); if(el) el.textContent=val; }
 function setVal(id, val)   { const el=document.getElementById(id); if(el) el.value=val; }
+
+/* Muestra una confirmación de éxito, similar a la del registro. */
+function mostrarConfirmacion(titulo, mensaje) {
+  const title = document.getElementById('cambioOkTitle');
+  const msg   = document.getElementById('cambioOkMsg');
+  if (title) title.textContent = titulo;
+  if (msg)   msg.textContent   = mensaje;
+  openModal('modalCambioOk');
+}
+
+/* Envía un correo de Supabase (plantilla Magic Link) con un botón para
+   confirmar el cambio de teléfono. Supabase no tiene una notificación nativa
+   para el teléfono guardado en la tabla usuario, así que usamos esta vía.
+   El enlace vuelve a confirm.html, que muestra el proceso completado. */
+async function enviarCorreoConfirmacionTelefono() {
+  const { data: { user } } = await db.auth.getUser();
+  if (!user?.email) {
+    return { error: new Error('La cuenta no tiene un correo asociado.') };
+  }
+
+  const redirectTo = new URL('confirm.html?ok=telefono', window.location.href).href;
+  const { error } = await db.auth.signInWithOtp({
+    email: user.email,
+    options: {
+      shouldCreateUser: false,
+      emailRedirectTo: redirectTo,
+    },
+  });
+  return { error };
+}
 
 function switchTab(tab) {
   document.querySelectorAll('.profile-tab').forEach(t => t.classList.toggle('active', t.dataset.tab===tab));
@@ -141,8 +174,8 @@ async function handleUpdatePerfil(e) {
     showToast('Introduce tu nombre completo', 'error');
     return;
   }
-  if (tel && !/^\+?\d{6,15}$/.test(tel)) {
-    showToast('Introduce un teléfono válido', 'error');
+  if (tel && !/^\d{9}$/.test(tel)) {
+    showToast('Introduce un teléfono de 9 dígitos (sin +34)', 'error');
     return;
   }
 
@@ -150,6 +183,8 @@ async function handleUpdatePerfil(e) {
   try {
     const { data: { user } } = await db.auth.getUser();
     if (!user) throw new Error('Sesión caducada. Vuelve a iniciar sesión.');
+
+    const telefonoCambiado = tel !== telefonoActual;
 
     let guardado = false;
     let ultimoError = null;
@@ -208,6 +243,18 @@ async function handleUpdatePerfil(e) {
       console.warn('No se pudo guardar el perfil en la tabla usuario:', ultimoError);
       showToast('Tus datos se han guardado en la sesión, pero no en la ficha. Revisa la configuración de la base de datos.', 'info');
     }
+
+    telefonoActual = tel;
+    if (telefonoCambiado && (guardado || !metaError)) {
+      const { error: mailError } = await enviarCorreoConfirmacionTelefono();
+      if (mailError) console.warn('No se pudo enviar el correo de confirmación del teléfono:', mailError);
+      mostrarConfirmacion(
+        'Teléfono actualizado',
+        mailError
+          ? 'Tu número de teléfono se ha guardado correctamente, pero no se pudo enviar el correo de confirmación.'
+          : 'Tu número de teléfono se ha guardado correctamente. Te hemos enviado un correo con un botón para confirmar el cambio.'
+      );
+    }
   } catch(err) {
     showToast('Error al actualizar: ' + (err?.message || 'No se pudo guardar'), 'error');
   } finally {
@@ -216,8 +263,9 @@ async function handleUpdatePerfil(e) {
 }
 
 // ---- CAMBIAR EMAIL ----
-// Vía principal: flujo nativo de Supabase, que envía el enlace desde su SMTP.
-// Respaldo: RPC propia + EmailJS, por si el envío nativo falla.
+// Flujo nativo de Supabase: envía un correo al nuevo buzón con un botón de
+// confirmación. El cambio se aplica al pulsar ese botón y confirm.html muestra
+// la pantalla de proceso completado.
 async function handleUpdateEmail(e) {
   e.preventDefault();
   const btn      = document.getElementById('btnUpdateEmail');
@@ -243,95 +291,58 @@ async function handleUpdateEmail(e) {
 
   setLoading(btn, true);
   try {
-    // Marca local para que confirm.html identifique el cambio de correo
-    // incluso cuando Supabase usa el flujo PKCE (?code=... sin type).
-    try {
-      localStorage.setItem('ad_email_change_pending', JSON.stringify({
-        email: newEmail,
-        ts:    Date.now(),
-      }));
-    } catch { /* almacenamiento no disponible */ }
-
-    // 1) Flujo nativo de Supabase. El enlace vuelve a confirm.html.
-    const redirectTo = new URL('confirm.html', window.location.href).href;
-    const { data, error: nativeError } = await db.auth.updateUser(
+    // El parámetro ok=correo vuelve en el enlace del correo y permite que
+    // confirm.html distinga este flujo del registro, incluso con PKCE.
+    const redirectTo = new URL('confirm.html?ok=correo', window.location.href).href;
+    const { data, error } = await db.auth.updateUser(
       { email: newEmail },
       { emailRedirectTo: redirectTo },
     );
 
-    if (!nativeError) {
-      // Si la confirmación por correo está desactivada, el cambio es inmediato.
-      if (String(data?.user?.email || '').toLowerCase() === newEmail) {
-        try {
-          await db.from('usuario').update({ email: newEmail }).eq('id_usuario', user.id);
-        } catch { /* el trigger de la BD también sincroniza el correo */ }
-        setVal('settingEmail', newEmail);
-        setValue('profileEmail', newEmail);
-        try { localStorage.removeItem('ad_email_change_pending'); } catch { /* noop */ }
-        showToast('Correo actualizado correctamente', 'success');
-      } else {
-        document.getElementById('emailEnviadoAviso')?.classList.remove('hidden');
-        showToast('Revisa la bandeja del nuevo correo — te hemos enviado un enlace de confirmación', 'success');
+    if (error) {
+      const msg = String(error.message || '');
+      if (/already|registrad|exists|duplicate|unique/i.test(msg)) {
+        throw new Error('Ese correo ya está registrado en otra cuenta. Elige otro.');
       }
+      if (/rate limit|too many|demasiad|only request this after|security purposes/i.test(msg)) {
+        throw new Error('Has solicitado demasiados cambios seguidos. Espera unos minutos e inténtalo de nuevo.');
+      }
+      if (/auth session missing|jwt expired|session/i.test(msg)) {
+        throw new Error('Sesión caducada. Vuelve a iniciar sesión y solicita el cambio de nuevo.');
+      }
+      if (/reauthenticat|aal2|mfa|factor/i.test(msg)) {
+        throw new Error('Por seguridad, vuelve a iniciar sesión y solicita el cambio de nuevo.');
+      }
+      if (/sending email|email change|smtp|send/i.test(msg)) {
+        throw new Error('No se pudo enviar el correo de confirmación. Revisa la configuración SMTP de Supabase e inténtalo de nuevo.');
+      }
+      throw error;
+    }
+
+    // Si la confirmación por correo está desactivada, el cambio es inmediato.
+    if (String(data?.user?.email || '').toLowerCase() === newEmail) {
+      try {
+        const { error: syncError } = await db
+          .from('usuario')
+          .update({ email: newEmail })
+          .eq('id_usuario', user.id);
+        if (syncError) console.warn('No se pudo sincronizar el correo en usuario:', syncError);
+      } catch (syncErr) {
+        console.warn('No se pudo sincronizar el correo en usuario:', syncErr);
+      }
+      setVal('settingEmail', newEmail);
+      setValue('profileEmail', newEmail);
+      showToast('Correo actualizado correctamente', 'success');
+      mostrarConfirmacion(
+        'Correo actualizado',
+        'Tu dirección de correo se ha cambiado correctamente.'
+      );
       return;
     }
 
-    const nativeMsg = String(nativeError.message || '');
-    if (/already|registrad|exists|duplicate|unique/i.test(nativeMsg)) {
-      throw new Error('Ese correo ya está registrado en otra cuenta. Elige otro.');
-    }
-    if (/rate limit|too many|demasiad/i.test(nativeMsg)) {
-      throw new Error('Has solicitado demasiados cambios seguidos. Espera unos minutos e inténtalo de nuevo.');
-    }
-    if (/reauthenticat|aal2|mfa|factor/i.test(nativeMsg)) {
-      throw new Error('Por seguridad, vuelve a iniciar sesión y solicita el cambio de nuevo.');
-    }
-
-    // 2) Respaldo: RPC propia + EmailJS.
-    console.warn('El envío nativo de Supabase falló; se prueba EmailJS:', nativeError);
-
-    // Token aleatorio de 64 hexadecimales y su hash SHA-256.
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    const token = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-    const hash  = await sha256Hex(token);
-
-    // RPC con SECURITY DEFINER: evita que las políticas RLS de usuario
-    // evalúen es_admin() y den "permission denied for administradores".
-    const { error } = await db.rpc('solicitar_cambio_email', {
-      p_nuevo_email: newEmail,
-      p_hash:        hash,
-    });
-    if (error) throw error;
-
-    const enlace = new URL('confirm.html?emailjs_token=' + encodeURIComponent(token), window.location.href).href;
-    const nombre = user.user_metadata?.nombre || user.email?.split('@')[0] || 'Usuario';
-
-    try {
-      await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_CAMBIO_EMAIL, {
-        to_email:        newEmail,
-        admin_email:     ADMIN_EMAIL,
-        nombre,
-        vehiculo:        'AD Motor\'s',
-        icono:           '✉',
-        titulo:          'Confirma tu nuevo correo',
-        subtitulo:       'Verificación de cambio',
-        mensaje:         'Hemos recibido una solicitud para cambiar el correo de tu cuenta en AD Motor\'s. Confirma el enlace siguiente para completar el cambio.',
-        campo1_label:    'Nuevo correo',
-        campo1_valor:    newEmail,
-        campo2_label:    'Enlace de confirmación',
-        campo2_valor:    enlace,
-        nota_final:      'Confirma pulsando este enlace: ' + enlace + '. Si no fuiste tú, ignora este correo.',
-        fecha_solicitud: new Date().toLocaleString('es-ES'),
-      });
-    } catch (emailErr) {
-      throw new Error('No se pudo enviar el correo de confirmación. Inténtalo de nuevo en unos minutos.');
-    }
-
     document.getElementById('emailEnviadoAviso')?.classList.remove('hidden');
-    showToast('Revisa tu bandeja de entrada — se ha enviado un enlace de confirmación al nuevo correo', 'success');
+    showToast('Revisa el nuevo correo: te hemos enviado un botón de confirmación', 'success');
   } catch(err) {
-    try { localStorage.removeItem('ad_email_change_pending'); } catch { /* noop */ }
     showToast('Error: ' + (err?.message || 'No se pudo solicitar el cambio'), 'error');
   } finally { setLoading(btn, false); }
 }
@@ -347,15 +358,34 @@ async function handleUpdatePassword(e) {
   if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/\d/.test(pw)) {
     showToast('La contraseña debe tener mayúsculas, minúsculas y números', 'error'); return;
   }
+  if (!/[!@#$%^&*(),.?":{}|<>_\-]/.test(pw)) {
+    showToast('La contraseña debe incluir un carácter especial', 'error'); return;
+  }
   if (pw !== pw2)                             { showToast('Las contraseñas no coinciden', 'error'); return; }
 
   setLoading(btn, true);
   try {
     const { error } = await db.auth.updateUser({ password: pw });
-    if (error) throw error;
+    if (error) {
+      const msg = String(error.message || '');
+      if (/reauthenticat|aal2|nonce|mfa|factor/i.test(msg)) {
+        throw new Error('Por seguridad, vuelve a iniciar sesión y cambia la contraseña de nuevo.');
+      }
+      if (/different from the old|same as the old|should be different/i.test(msg)) {
+        throw new Error('La nueva contraseña debe ser distinta de la actual.');
+      }
+      if (/auth session missing|jwt expired|session/i.test(msg)) {
+        throw new Error('Sesión caducada. Vuelve a iniciar sesión y cambia la contraseña de nuevo.');
+      }
+      throw error;
+    }
     document.getElementById('settingPassword').value  = '';
     document.getElementById('settingPassword2').value = '';
-    showToast('Contraseña actualizada', 'success');
+    showToast('Contraseña actualizada. Revisa tu correo para confirmar el cambio.', 'success');
+    mostrarConfirmacion(
+      'Contraseña actualizada',
+      'Tu contraseña se ha cambiado correctamente. Revisa tu correo: Supabase envía un aviso con un botón para confirmar el cambio. Si no has sido tú, restablece la contraseña y contacta con soporte.'
+    );
   } catch(err) { showToast('Error: ' + err.message, 'error'); }
   finally      { setLoading(btn, false); }
 }

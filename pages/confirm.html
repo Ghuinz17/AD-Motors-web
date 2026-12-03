@@ -118,19 +118,6 @@
       const queryParams = new URLSearchParams(window.location.search);
       const get = (key) => hashParams.get(key) || queryParams.get(key);
 
-      // Marca guardada al solicitar el cambio de correo. Sirve para detectar
-      // el flujo PKCE, donde Supabase no añade ?type=email_change.
-      const pendingEmail = (() => {
-        try {
-          const raw = localStorage.getItem('ad_email_change_pending');
-          if (!raw) return '';
-          const data = JSON.parse(raw);
-          if (!data?.email || !data?.ts) return '';
-          if (Date.now() - Number(data.ts) > 24 * 60 * 60 * 1000) return '';
-          return String(data.email);
-        } catch { return ''; }
-      })();
-
       const decode = (value) => {
         if (!value) return '';
         try { return decodeURIComponent(value.replace(/\+/g, ' ')); }
@@ -142,9 +129,9 @@
       const tokenHash    = get('token_hash') || get('token');
       const type         = get('type');
       const code         = get('code');
-      const tokenEmailJS = get('emailjs_token');
       const errorCode    = get('error') || get('error_code');
       const errorDesc    = get('error_description') || get('message');
+      const okTipo       = String(queryParams.get('ok') || queryParams.get('cambio') || '').toLowerCase();
 
       const errorMsg  = document.getElementById('errorMsg');
       const successTitle = document.getElementById('successTitle');
@@ -159,6 +146,40 @@
       function fail(message) {
         errorMsg.textContent = message || 'El enlace de confirmación ha expirado o ya fue utilizado. Solicita uno nuevo desde Mi cuenta o desde Iniciar sesión.';
         show('stateError');
+      }
+
+      function mostrarDestinoExito(href, texto) {
+        const homeBtn = document.getElementById('successHomeBtn');
+        if (homeBtn) {
+          homeBtn.href = href;
+          homeBtn.textContent = texto;
+          homeBtn.classList.remove('hidden');
+        }
+        const loginBtn = document.getElementById('successLoginBtn');
+        if (loginBtn) loginBtn.classList.add('hidden');
+      }
+
+      // Acuse de un cambio que ya se aplicó (contraseña o teléfono). El
+      // correo solo confirma que el proceso terminó, así que no bloqueamos
+      // la pantalla si el enlace ya caducó o se abrió en otro navegador.
+      async function mostrarExitoAcuse(tipo) {
+        try {
+          if (tokenHash) {
+            await db.auth.verifyOtp({ token_hash: tokenHash, type: (type || 'email').toLowerCase() });
+          } else if (code) {
+            await db.auth.exchangeCodeForSession(code);
+          } else if (accessToken && refreshToken) {
+            await db.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+          }
+        } catch { /* El cambio ya está hecho; el enlace solo es un acuse. */ }
+
+        successTitle.textContent = 'Proceso completado';
+        successMsg.textContent = tipo === 'password'
+          ? 'Tu contraseña se ha cambiado correctamente. Te llevamos de vuelta a tu cuenta...'
+          : 'Tu número de teléfono se ha actualizado correctamente. Te llevamos de vuelta a tu cuenta...';
+        mostrarDestinoExito('perfil.html?tab=cuenta', 'Ir a mi cuenta');
+        show('stateSuccess');
+        setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 4000);
       }
 
       async function ok(esCambioEmail, nuevoEmail, usuario) {
@@ -182,37 +203,38 @@
             return;
           }
 
-          successTitle.textContent = '¡Correo actualizado!';
+          // Sincroniza la ficha pública si el trigger de la BD no lo ha hecho.
+          if (usuario?.id && usuario?.email) {
+            try {
+              const { error: syncError } = await db
+                .from('usuario')
+                .update({ email: usuario.email })
+                .eq('id_usuario', usuario.id);
+              if (syncError) console.warn('No se pudo sincronizar el correo en usuario:', syncError);
+            } catch (syncErr) {
+              console.warn('No se pudo sincronizar el correo en usuario:', syncErr);
+            }
+          }
+
+          successTitle.textContent = 'Proceso completado';
           successMsg.textContent = nuevoEmail
-            ? `Tu dirección de correo se ha cambiado a ${nuevoEmail}. Ya puedes iniciar sesión con ella.`
-            : 'Tu dirección de correo se ha cambiado correctamente. Inicia sesión con el nuevo correo.';
-          try { localStorage.removeItem('ad_email_change_pending'); } catch { /* noop */ }
-          // El enlace nativo deja una sesión abierta con el correo nuevo;
-          // la cerramos para que el usuario entre con sus credenciales.
-          try { await db.auth.signOut(); } catch { /* noop */ }
+            ? `Tu dirección de correo se ha cambiado a ${nuevoEmail} correctamente. Te llevamos de vuelta a tu cuenta...`
+            : 'Tu dirección de correo se ha cambiado correctamente. Te llevamos de vuelta a tu cuenta...';
+          // Mantenemos la sesión abierta con el correo nuevo y volvemos al perfil.
+          mostrarDestinoExito('perfil.html?tab=cuenta', 'Ir a mi cuenta');
+          show('stateSuccess');
+          setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 4000);
+          return;
         }
         show('stateSuccess');
-        setTimeout(() => { window.location.href = esCambioEmail ? 'auth.html' : '../index.html'; }, 3000);
+        setTimeout(() => { window.location.href = '../index.html'; }, 3000);
       }
 
-      // 0) Enlace enviado con EmailJS: el token llega en claro, la BD guardó
-      //    solo su SHA-256. La RPC aplica el cambio con permisos de propietario.
-      if (tokenEmailJS) {
-        try {
-          const hash = await sha256Hex(tokenEmailJS);
-          const { data: nuevoEmail, error } = await db.rpc('confirmar_cambio_email', { p_hash: hash });
-          if (error) throw error;
-          await ok(true, nuevoEmail);
-        } catch (err) {
-          const mensaje = String(err?.message || '');
-          if (/registrad|duplicate|unique/i.test(mensaje)) {
-            fail('Ese correo ya está registrado en otra cuenta. Elige otro.');
-          } else if (/caduc|válido|invalid/i.test(mensaje)) {
-            fail('El enlace no es válido o ha caducado. Vuelve a solicitar el cambio desde Mi cuenta.');
-          } else {
-            fail(mensaje || 'No se pudo confirmar el cambio de correo.');
-          }
-        }
+      // 0) Acuse de un cambio ya aplicado (contraseña o teléfono). El
+      //      correo solo confirma que el proceso terminó; no hay que validar
+      //      ningún código ni bloquear la pantalla si el enlace caducó.
+      if (okTipo === 'password' || okTipo === 'telefono') {
+        await mostrarExitoAcuse(okTipo);
         return;
       }
 
@@ -227,15 +249,30 @@
         return;
       }
 
-      const esCambioEmail = String(type || '').toLowerCase().includes('email_change') || Boolean(pendingEmail);
+      // Con "Secure email change" el primer enlace solo avisa de que hay que
+      // confirmar también desde el otro buzón. No es un error.
+      if (/confirmation link accepted/i.test(decode(get('message')))) {
+        successTitle.textContent = 'Confirma también el otro correo';
+        successMsg.textContent = 'Hemos verificado este enlace. Por seguridad, el cambio se completará cuando confirmes también desde el otro buzón. Revisa ambos correos y pulsa el botón de confirmación.';
+        mostrarDestinoExito('perfil.html?tab=cuenta', 'Volver a mi cuenta');
+        show('stateSuccess');
+        return;
+      }
+
+      const esCambioEmail = okTipo === 'correo'
+        || String(type || '').toLowerCase().includes('email_change');
+
+      // El correo visible tras la confirmación: el nuevo si ya se aplicó, o
+      // new_email mientras queda pendiente la segunda confirmación.
+      const correoVisible = (u) => String(u?.email || u?.new_email || '');
 
       try {
         // 2) Formato actual de las plantillas de Supabase: token_hash + type.
         if (tokenHash) {
-          const tipo = (type || 'email_change').toLowerCase();
+          const tipo = (type || (esCambioEmail ? 'email_change' : 'email')).toLowerCase();
           const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: tipo });
           if (error) throw error;
-          await ok(esCambioEmail || Boolean(data?.user?.new_email), pendingEmail, data?.user);
+          await ok(esCambioEmail || Boolean(data?.user?.new_email), correoVisible(data?.user), data?.user);
           return;
         }
 
@@ -243,31 +280,37 @@
         if (code) {
           const { data, error } = await db.auth.exchangeCodeForSession(code);
           if (error) throw error;
-          await ok(esCambioEmail || Boolean(data?.user?.new_email), pendingEmail, data?.user);
+          await ok(esCambioEmail || Boolean(data?.user?.new_email), correoVisible(data?.user), data?.user);
           return;
         }
 
         // 4) Plantillas antiguas: access_token + refresh_token en el hash.
         if (accessToken) {
+          if (!refreshToken) {
+            fail('El enlace ya se ha usado o ha caducado. Solicita un nuevo cambio desde Mi cuenta.');
+            return;
+          }
           const { data, error } = await db.auth.setSession({
             access_token: accessToken,
-            refresh_token: refreshToken || '',
+            refresh_token: refreshToken,
           });
           if (error) throw error;
-          await ok(esCambioEmail || Boolean(data?.user?.new_email), pendingEmail, data?.user);
+          await ok(esCambioEmail || Boolean(data?.user?.new_email), correoVisible(data?.user), data?.user);
           return;
         }
 
         // 5) El usuario ya tiene sesión (p. ej. volvió a cargar la página).
         const { data: { session } } = await db.auth.getSession();
         if (session) {
-          await ok(esCambioEmail || Boolean(session.user?.new_email), pendingEmail, session.user);
+          await ok(esCambioEmail || Boolean(session.user?.new_email), correoVisible(session.user), session.user);
         } else {
           fail();
         }
       } catch (err) {
         const mensaje = String(err?.message || '');
-        if (/code verifier|pkce/i.test(mensaje)) {
+        if (/auth session missing/i.test(mensaje)) {
+          fail('El enlace ya se ha usado o ha caducado. Solicita un nuevo cambio desde Mi cuenta y pulsa el botón del correo más reciente.');
+        } else if (/code verifier|pkce/i.test(mensaje)) {
           fail('Abre el enlace en el mismo navegador desde el que solicitaste el cambio y vuelve a intentarlo.');
         } else {
           fail(mensaje || 'El enlace de confirmación ha expirado o ya fue utilizado. Solicita uno nuevo.');
