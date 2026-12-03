@@ -179,7 +179,7 @@
           : 'Tu número de teléfono se ha actualizado correctamente. Te llevamos de vuelta a tu cuenta...';
         mostrarDestinoExito('perfil.html?tab=cuenta', 'Ir a mi cuenta');
         show('stateSuccess');
-        setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 4000);
+        setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 20000);
       }
 
       async function ok(esCambioEmail, nuevoEmail, usuario) {
@@ -223,11 +223,11 @@
           // Mantenemos la sesión abierta con el correo nuevo y volvemos al perfil.
           mostrarDestinoExito('perfil.html?tab=cuenta', 'Ir a mi cuenta');
           show('stateSuccess');
-          setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 4000);
+          setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 20000);
           return;
         }
         show('stateSuccess');
-        setTimeout(() => { window.location.href = '../index.html'; }, 3000);
+        setTimeout(() => { window.location.href = '../index.html'; }, 20000);
       }
 
       // 0) Acuse de un cambio ya aplicado (contraseña o teléfono). El
