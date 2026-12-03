@@ -80,7 +80,7 @@ function renderPage() {
   setValue('detailName', nombreCompleto);
   setValue('detailYear', vehiculo.ano_fabricacion);
   setValue('detailPrice', vehiculo.precio?.toLocaleString('es-ES') + ' €');
-  setValue('detailDescripcion', vehiculo.descripcion || 'Sin descripción disponible.');
+  renderDescripcion(vehiculo.descripcion);
 
   // Specs
   const specs = [
@@ -107,6 +107,53 @@ function renderPage() {
 function setValue(id, val) {
   const el = document.getElementById(id);
   if (el) el.textContent = val;
+}
+
+// Convierte las líneas que empiezan por "-", "•", etc. en una lista real.
+function renderDescripcion(texto) {
+  const cont = document.getElementById('detailDescripcion');
+  if (!cont) return;
+
+  const raw = String(texto ?? '').trim();
+  if (!raw) {
+    cont.textContent = 'Sin descripción disponible.';
+    return;
+  }
+
+  const lineas = raw.split(/\r?\n/);
+  const esItem = /^\s*[-–—•*]\s*(.+)$/;
+  let html = '';
+  let enLista = false;
+  let parrafo = [];
+
+  const cerrarLista = () => {
+    if (enLista) { html += '</ul>'; enLista = false; }
+  };
+  const cerrarParrafo = () => {
+    if (parrafo.length) {
+      html += `<p>${parrafo.map(escapeHtml).join('<br>')}</p>`;
+      parrafo = [];
+    }
+  };
+
+  for (const linea of lineas) {
+    const item = linea.match(esItem);
+    if (item) {
+      cerrarParrafo();
+      if (!enLista) { html += '<ul class="detail-desc-list">'; enLista = true; }
+      html += `<li>${escapeHtml(item[1].trim())}</li>`;
+    } else if (!linea.trim()) {
+      cerrarParrafo();
+      cerrarLista();
+    } else {
+      cerrarLista();
+      parrafo.push(linea.trim());
+    }
+  }
+
+  cerrarParrafo();
+  cerrarLista();
+  cont.innerHTML = html;
 }
 
 // ---- GALERÍA ----

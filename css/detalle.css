@@ -129,6 +129,32 @@
   padding: 1.5rem;
   box-shadow: var(--shadow);
 }
+
+/* --- Descripción --- */
+#detailDescripcion p {
+  margin: 0 0 0.65rem;
+}
+#detailDescripcion p:last-child {
+  margin-bottom: 0;
+}
+.detail-desc-list {
+  margin: 0.35rem 0 0.85rem;
+  padding-left: 1.15rem;
+  list-style: disc;
+}
+.detail-desc-list:last-child {
+  margin-bottom: 0;
+}
+.detail-desc-list li {
+  margin-bottom: 0.35rem;
+  padding-left: 0.1rem;
+}
+.detail-desc-list li:last-child {
+  margin-bottom: 0;
+}
+.detail-desc-list li::marker {
+  color: var(--primary);
+}
 .spec-row {
   display: flex;
   justify-content: space-between;
