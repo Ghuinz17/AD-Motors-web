@@ -185,21 +185,25 @@ function initHeader() {
   const loginBtn = document.getElementById("headerLoginBtn");
   const userAvatar = document.getElementById("userAvatar");
 
-  // El círculo del perfil lleva siempre a la pestaña "Mi cuenta".
+  // El círculo del perfil lleva a "Mi cuenta". Si ya estamos en el perfil,
+  // vuelve al inicio de la web.
   if (userAvatar) {
+    const enPerfil = window.location.pathname.includes("perfil.html");
+    const destino = enPerfil ? "index.html" : "pages/perfil.html?tab=cuenta";
+
     userAvatar.setAttribute("role", "button");
     userAvatar.setAttribute("tabindex", "0");
-    userAvatar.setAttribute("aria-label", "Ir a mi cuenta");
+    userAvatar.setAttribute("aria-label", enPerfil ? "Ir al inicio" : "Ir a mi cuenta");
 
-    const irAMiCuenta = () => {
-      window.location.href = getBasePath() + "pages/perfil.html?tab=cuenta";
+    const irAlDestino = () => {
+      window.location.href = getBasePath() + destino;
     };
 
-    userAvatar.addEventListener("click", irAMiCuenta);
+    userAvatar.addEventListener("click", irAlDestino);
     userAvatar.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        irAMiCuenta();
+        irAlDestino();
       }
     });
   }
