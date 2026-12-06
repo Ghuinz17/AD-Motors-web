@@ -8,55 +8,286 @@
   <link rel="icon" href="../assets/admotors.png">
   <link rel="stylesheet" href="../css/base.css">
   <style>
+    * { box-sizing: border-box; }
+
     .confirm-page {
       min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 2rem 1rem;
-      background: linear-gradient(135deg, #0d0d0d 0%, #1a1a2e 50%, #0d0d0d 100%);
+      padding: 40px 16px;
+      background:
+        radial-gradient(900px 520px at 12% 0%, rgba(37, 99, 235, .12), transparent 60%),
+        radial-gradient(760px 520px at 100% 100%, rgba(245, 158, 11, .10), transparent 55%),
+        #0d0d0d;
     }
 
     .confirm-card {
-      background: var(--bg2);
-      border: 1px solid var(--border);
-      border-radius: var(--r-lg);
-      padding: 3rem 2rem;
-      max-width: 440px;
       width: 100%;
-      text-align: center;
-      box-shadow: var(--shadow-lg);
-      animation: scaleIn .4s ease both;
+      max-width: 560px;
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, .55);
+      animation: confirmIn .45s ease both;
+      text-align: left;
     }
 
-    .confirm-icon {
-      font-size: 4rem;
-      margin-bottom: 1.25rem;
+    .confirm-header {
+      background: linear-gradient(135deg, #1a1a1a, #111);
+      border-bottom: 3px solid #f59e0b;
+      padding: 30px 32px;
+      text-align: center;
+    }
+
+    .confirm-logo {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      font-size: clamp(1.45rem, 7vw, 1.9rem);
+      font-weight: 900;
+      letter-spacing: 5px;
+      color: #fff;
+      text-transform: uppercase;
+    }
+
+    .confirm-logo span { color: #2563eb; }
+
+    .confirm-tagline {
+      margin: 6px 0 0;
+      font-size: 10px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: #94a3b8;
+    }
+
+    .confirm-body { padding: 30px 32px 34px; }
+
+    .confirm-banner {
+      text-align: center;
+      background: linear-gradient(135deg, #2d1a00, #1a1008);
+      border: 1px solid rgba(245, 158, 11, .18);
+      border-radius: 12px;
+      padding: 26px 20px 22px;
+      margin-bottom: 24px;
+    }
+
+    .confirm-banner.is-error {
+      background: linear-gradient(135deg, #2a0f0f, #1a0a0a);
+      border-color: rgba(239, 68, 68, .22);
+    }
+
+    .confirm-icon-circle {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 14px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f59e0b;
+      color: #1a1008;
+      font-size: 26px;
+      box-shadow: 0 0 0 8px rgba(245, 158, 11, .12);
+    }
+
+    .confirm-icon-circle.is-success {
+      background: #22c55e;
+      color: #052e16;
+      box-shadow: 0 0 0 8px rgba(34, 197, 94, .12);
+    }
+
+    .confirm-icon-circle.is-error {
+      background: #ef4444;
+      color: #fff;
+      box-shadow: 0 0 0 8px rgba(239, 68, 68, .12);
+    }
+
+    .confirm-spinner {
+      width: 26px;
+      height: 26px;
+      border: 3px solid rgba(26, 16, 8, .25);
+      border-top-color: #1a1008;
+      border-radius: 50%;
+      animation: confirmSpin .8s linear infinite;
     }
 
     .confirm-title {
+      margin: 0;
       font-family: 'Barlow Condensed', sans-serif;
-      font-size: 1.75rem;
+      font-size: 1.55rem;
       font-weight: 800;
-      color: var(--text);
-      margin-bottom: .5rem;
+      color: #fff;
+      line-height: 1.2;
     }
 
-    .confirm-sub {
-      font-size: .9rem;
-      color: var(--text2);
+    .confirm-kicker {
+      margin: 8px 0 0;
+      font-size: 11px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #fcd34d;
+    }
+
+    .confirm-banner.is-error .confirm-kicker { color: #fca5a5; }
+
+    .confirm-message {
+      margin: 0 0 22px;
+      font-size: 15px;
+      line-height: 1.7;
+      color: #cbd5e1;
+    }
+
+    .confirm-message strong { color: #fff; }
+
+    .confirm-details {
+      margin: 0 0 24px;
+      background: #242424;
+      border: 1px solid #2d2d2d;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .confirm-details-head {
+      padding: 13px 18px;
+      border-bottom: 1px solid #1e3a5f;
+    }
+
+    .confirm-details-head p {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #f59e0b;
+    }
+
+    .confirm-details-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 0;
+      padding: 13px 18px;
+      border-bottom: 1px solid #1e3a5f;
+      font-size: 13px;
+    }
+
+    .confirm-details-row:last-child { border-bottom: 0; }
+    .confirm-details-row dt { color: #94a3b8; }
+    .confirm-details-row dd { margin: 0; color: #fff; font-weight: 600; text-align: right; }
+
+    .confirm-alert {
+      margin: 0 0 24px;
+      padding: 14px 18px;
+      background: #2d1f00;
+      border-left: 3px solid #f59e0b;
+      border-radius: 0 8px 8px 0;
+    }
+
+    .confirm-alert.is-error {
+      background: #2a0f0f;
+      border-left-color: #ef4444;
+    }
+
+    .confirm-alert-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fcd34d;
+    }
+
+    .confirm-alert.is-error .confirm-alert-title { color: #fca5a5; }
+
+    .confirm-alert-text {
+      margin: 5px 0 0;
+      font-size: 12px;
       line-height: 1.6;
-      margin-bottom: 1.75rem;
+      color: #fbbf24;
     }
 
-    .spinner-big {
-      width: 48px;
-      height: 48px;
-      margin: 0 auto 1.25rem;
-      border: 4px solid var(--border);
-      border-top-color: var(--primary);
-      border-radius: 50%;
-      animation: spin .8s linear infinite;
+    .confirm-alert.is-error .confirm-alert-text { color: #f87171; }
+
+    .confirm-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .confirm-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 15px 22px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      font-family: 'Barlow', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .18s ease, background .18s ease, border-color .18s ease;
+    }
+
+    .confirm-btn:hover { transform: translateY(-1px); }
+
+    .confirm-btn-primary {
+      background: #f59e0b;
+      color: #1a1008;
+    }
+
+    .confirm-btn-primary:hover { background: #fbbf24; }
+
+    .confirm-btn-secondary {
+      background: transparent;
+      border-color: #3a3a3a;
+      color: #e2e8f0;
+    }
+
+    .confirm-btn-secondary:hover {
+      border-color: #f59e0b;
+      color: #fff;
+    }
+
+    .confirm-footer {
+      background: #111;
+      border-top: 1px solid #2d2d2d;
+      padding: 22px 32px;
+      text-align: center;
+    }
+
+    .confirm-footer-logo {
+      margin: 0 0 4px;
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 3px;
+      color: #fff;
+      text-transform: uppercase;
+    }
+
+    .confirm-footer-logo span { color: #2563eb; }
+
+    .confirm-footer-text {
+      margin: 0;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    @keyframes confirmSpin { to { transform: rotate(360deg); } }
+    @keyframes confirmIn {
+      from { opacity: 0; transform: translateY(10px) scale(.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @media (max-width: 480px) {
+      .confirm-page { padding: 20px 12px; }
+      .confirm-header { padding: 26px 22px; }
+      .confirm-body { padding: 24px 20px 28px; }
+      .confirm-footer { padding: 20px 22px; }
+      .confirm-details-row { padding: 12px 14px; }
     }
   </style>
 </head>
@@ -65,42 +296,76 @@
 
   <div class="confirm-page">
     <div class="confirm-card" id="confirmCard">
-      <!-- Estado: cargando -->
-      <div id="stateLoading">
-        <div class="spinner-big"></div>
-        <div class="confirm-title">Confirmando…</div>
-        <div class="confirm-sub">Espera un momento, estamos verificando el enlace...</div>
+
+      <!-- CABECERA -->
+      <header class="confirm-header">
+        <p class="confirm-logo">AD <span>MOTOR'S</span></p>
+        <p class="confirm-tagline">Compraventa de vehículos</p>
+      </header>
+
+      <div class="confirm-body">
+
+        <!-- Estado: cargando -->
+        <div id="stateLoading">
+          <div class="confirm-banner">
+            <div class="confirm-icon-circle"><div class="confirm-spinner"></div></div>
+            <h1 class="confirm-title">Confirmando…</h1>
+            <p class="confirm-kicker">Verificación de seguridad</p>
+          </div>
+          <p class="confirm-message">Espera un momento, estamos verificando el enlace y aplicando el cambio.</p>
+          <div class="confirm-details">
+            <div class="confirm-details-head"><p>Detalles de la solicitud</p></div>
+            <dl class="confirm-details-row"><dt>Estado</dt><dd>Verificando enlace</dd></dl>
+            <dl class="confirm-details-row"><dt>Seguridad</dt><dd>Enlace de un solo uso</dd></dl>
+            <dl class="confirm-details-row"><dt>Validez</dt><dd>1 hora</dd></dl>
+          </div>
+        </div>
+
+        <!-- Estado: éxito -->
+        <div id="stateSuccess" style="display:none">
+          <div class="confirm-banner">
+            <div class="confirm-icon-circle is-success"><i class="fa-solid fa-check"></i></div>
+            <h1 class="confirm-title" id="successTitle">¡Cuenta confirmada!</h1>
+            <p class="confirm-kicker">Verificación de seguridad</p>
+          </div>
+          <p class="confirm-message" id="successMsg">
+            Tu cuenta ha sido verificada correctamente. Ya puedes acceder a AD Motor's y disfrutar de todos nuestros
+            servicios.
+          </p>
+          <div class="confirm-actions">
+            <a href="../index.html" id="successHomeBtn" class="confirm-btn confirm-btn-primary">Ir al inicio</a>
+            <a href="auth.html" id="successLoginBtn" class="confirm-btn confirm-btn-secondary">Iniciar sesión</a>
+          </div>
+        </div>
+
+        <!-- Estado: error -->
+        <div id="stateError" style="display:none">
+          <div class="confirm-banner is-error">
+            <div class="confirm-icon-circle is-error"><i class="fa-solid fa-xmark"></i></div>
+            <h1 class="confirm-title">Enlace no válido</h1>
+            <p class="confirm-kicker">Verificación de seguridad</p>
+          </div>
+          <p class="confirm-message" id="errorMsg">
+            El enlace de confirmación ha expirado o ya fue utilizado. Inicia sesión de nuevo y solicita un nuevo enlace
+            de verificación.
+          </p>
+          <div class="confirm-alert is-error">
+            <p class="confirm-alert-title">⚠️ ¿Qué puedo hacer?</p>
+            <p class="confirm-alert-text">Solicita un enlace nuevo desde Mi cuenta. Si el problema continúa, revisa la carpeta de spam o contacta con soporte.</p>
+          </div>
+          <div class="confirm-actions">
+            <a href="auth.html" class="confirm-btn confirm-btn-primary">Ir a iniciar sesión</a>
+          </div>
+        </div>
+
       </div>
 
-      <!-- Estado: éxito -->
-      <div id="stateSuccess" style="display:none">
-        <div class="confirm-icon" style="animation: float 2s ease infinite"><i class="fa-solid fa-circle-check"
-            style="color:var(--success)"></i></div>
-        <div class="confirm-title" id="successTitle">¡Cuenta confirmada!</div>
-        <div class="confirm-sub" id="successMsg">
-          Tu cuenta ha sido verificada correctamente. Ya puedes acceder a AD Motor´s y disfrutar de todos nuestros
-          servicios.
-        </div>
-        <a href="../index.html" id="successHomeBtn" class="btn btn-primary btn-full btn-lg">
-          🚗 Ir al catálogo de vehículos
-        </a>
-        <a href="auth.html" id="successLoginBtn" class="btn btn-secondary btn-full" style="margin-top:.625rem">
-          Iniciar sesión
-        </a>
-      </div>
+      <!-- PIE -->
+      <footer class="confirm-footer">
+        <p class="confirm-footer-logo">AD <span>MOTOR'S</span></p>
+        <p class="confirm-footer-text">Conexión segura · No compartas este enlace</p>
+      </footer>
 
-      <!-- Estado: error -->
-      <div id="stateError" style="display:none">
-        <div class="confirm-icon"><i class="fa-solid fa-circle-xmark" style="color:var(--danger)"></i></div>
-        <div class="confirm-title">Enlace no válido</div>
-        <div class="confirm-sub" id="errorMsg">
-          El enlace de confirmación ha expirado o ya fue utilizado. Inicia sesión de nuevo y solicita un nuevo enlace de
-          verificación.
-        </div>
-        <a href="auth.html" class="btn btn-primary btn-full btn-lg">
-          Ir a iniciar sesión
-        </a>
-      </div>
     </div>
   </div>
 

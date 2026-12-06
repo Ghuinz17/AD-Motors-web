@@ -325,6 +325,8 @@ Configúrala con un botón y sin código numérico. El `.Data.cambio_correo_pend
 <p>Si no has sido tú, ignora este mensaje y contacta con soporte.</p>
 ```
 
+> **Plantilla lista para copiar:** tienes el diseño completo, con la cabecera de AD Motor's, el detalle de la solicitud y el botón, en [`formato-magic-link.html`](../formato-magic-link.html). Pega su contenido en el cuerpo de la plantilla **Magic Link**. Usa el asunto *"Confirma el cambio de tu cuenta — AD Motor's"*.
+
 - No incluyas `{{ .Token }}` si no quieres que aparezca un código numérico.
 - El enlace de cambio de correo vuelve a `pages/confirm.html?ok=correo&solicitud=...` y aplica el cambio al pulsar el botón.
 - El enlace de teléfono vuelve a `pages/confirm.html?ok=telefono`, muestra el proceso completado y redirige al inicio a los 10 segundos.
