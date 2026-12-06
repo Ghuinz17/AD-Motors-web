@@ -251,8 +251,8 @@ Debe incluir un botón con `{{ .ConfirmationURL }}`:
 <p>Si no has sido tú, ignora este mensaje.</p>
 ```
 
-- El enlace vuelve a `pages/confirm.html?ok=correo`, que muestra la pantalla de proceso completado y redirige a Mi cuenta.
-- En **Authentication → Sign In / Providers → Email**, desactiva **Secure email change** si quieres que baste con un solo botón. Si la dejas activa, Supabase enviará un correo al buzón actual y otro al nuevo, y habrá que confirmar ambos.
+- El enlace vuelve a `pages/confirm.html?ok=correo`, que muestra la pantalla de proceso completado, aplica el cambio y redirige al inicio a los 10 segundos.
+- En **Authentication → Sign In / Providers → Email**, desactiva **Secure email change** para que baste con un solo botón. Si la dejas activa, Supabase enviará un correo al buzón actual y otro al nuevo, y habrá que confirmar ambos.
 
 #### Password changed (contraseña)
 
@@ -269,7 +269,7 @@ Activa el aviso **Password changed** en **Authentication → Emails**; es el cor
 <p>Si no has sido tú, restablece la contraseña y contacta con soporte.</p>
 ```
 
-La web no envía un segundo correo de contraseña: usa este aviso de Supabase. `pages/confirm.html?ok=password` muestra el proceso completado y vuelve a Mi cuenta.
+La web no envía un segundo correo de contraseña: usa este aviso de Supabase. `pages/confirm.html?ok=password` muestra el proceso completado, confirma el cambio y vuelve al inicio a los 10 segundos.
 
 > **Site URL:** en **Authentication → URL Configuration**, `Site URL` debe ser la raíz del sitio (`https://<tu-dominio>`), no una página concreta como `index.html`. La plantilla de contraseña usa `{{ .SiteURL }}` para construir el botón.
 
@@ -291,7 +291,7 @@ El teléfono se guarda en `public.usuario.phone`, no en `auth.users.phone`, así
 ```
 
 - No incluyas `{{ .Token }}` si no quieres que aparezca un código numérico.
-- El enlace vuelve a `pages/confirm.html?ok=telefono`, muestra el proceso completado y redirige a Mi cuenta.
+- El enlace vuelve a `pages/confirm.html?ok=telefono`, muestra el proceso completado, confirma el cambio y redirige al inicio a los 10 segundos.
 - Esta plantilla también se usa para el login sin contraseña; la web no ofrece ese login, así que puedes personalizarla como confirmación de cambios.
 
 #### Redirect URLs

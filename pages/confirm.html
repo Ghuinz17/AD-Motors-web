@@ -175,11 +175,11 @@
 
         successTitle.textContent = 'Proceso completado';
         successMsg.textContent = tipo === 'password'
-          ? 'Tu contraseña se ha cambiado correctamente. Te llevamos de vuelta a tu cuenta...'
-          : 'Tu número de teléfono se ha actualizado correctamente. Te llevamos de vuelta a tu cuenta...';
-        mostrarDestinoExito('perfil.html?tab=cuenta', 'Ir a mi cuenta');
+          ? 'Tu contraseña se ha cambiado correctamente. Te llevamos al inicio de la web...'
+          : 'Tu número de teléfono se ha actualizado correctamente. Te llevamos al inicio de la web...';
+        mostrarDestinoExito('../index.html', 'Ir al inicio');
         show('stateSuccess');
-        setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 20000);
+        setTimeout(() => { window.location.href = '../index.html'; }, 10000);
       }
 
       async function ok(esCambioEmail, nuevoEmail, usuario) {
@@ -218,16 +218,16 @@
 
           successTitle.textContent = 'Proceso completado';
           successMsg.textContent = nuevoEmail
-            ? `Tu dirección de correo se ha cambiado a ${nuevoEmail} correctamente. Te llevamos de vuelta a tu cuenta...`
-            : 'Tu dirección de correo se ha cambiado correctamente. Te llevamos de vuelta a tu cuenta...';
-          // Mantenemos la sesión abierta con el correo nuevo y volvemos al perfil.
-          mostrarDestinoExito('perfil.html?tab=cuenta', 'Ir a mi cuenta');
+            ? `Tu dirección de correo se ha cambiado a ${nuevoEmail} correctamente. Te llevamos al inicio de la web...`
+            : 'Tu dirección de correo se ha cambiado correctamente. Te llevamos al inicio de la web...';
+          // Mantenemos la sesión abierta con el correo nuevo y volvemos al inicio.
+          mostrarDestinoExito('../index.html', 'Ir al inicio');
           show('stateSuccess');
-          setTimeout(() => { window.location.href = 'perfil.html?tab=cuenta'; }, 20000);
+          setTimeout(() => { window.location.href = '../index.html'; }, 10000);
           return;
         }
         show('stateSuccess');
-        setTimeout(() => { window.location.href = '../index.html'; }, 20000);
+        setTimeout(() => { window.location.href = '../index.html'; }, 10000);
       }
 
       // 0) Acuse de un cambio ya aplicado (contraseña o teléfono). El
