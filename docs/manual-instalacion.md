@@ -250,12 +250,12 @@ Debe incluir el código de 8 dígitos `{{ .Token }}`. Es el código que el usuar
 
 #### Change email address (cambio de correo)
 
-Debe incluir un botón con `{{ .ConfirmationURL }}`:
+La forma más fiable es enlazar directamente a `pages/confirm.html` con `{{ .TokenHash }}`. Así el enlace del correo **no consume el token al abrirse** (los antivirus y previsualizadores de correo no ejecutan JavaScript) y la página hace la verificación real con `verifyOtp`:
 
 ```html
 <p>Has solicitado cambiar el correo de tu cuenta de AD Motor´s.</p>
 <p>
-  <a href="{{ .ConfirmationURL }}"
+  <a href="{{ .SiteURL }}/pages/confirm.html?ok=correo&token_hash={{ .TokenHash }}&type=email_change"
      style="display:inline-block;padding:12px 24px;background:#e63946;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
     Confirmar nuevo correo
   </a>
@@ -263,8 +263,10 @@ Debe incluir un botón con `{{ .ConfirmationURL }}`:
 <p>Si no has sido tú, ignora este mensaje.</p>
 ```
 
-- El enlace vuelve a `pages/confirm.html?ok=correo`, que muestra la pantalla de proceso completado, aplica el cambio y redirige al inicio a los 10 segundos.
+- El enlace abre `pages/confirm.html?ok=correo&token_hash=...&type=email_change`, que verifica el token, aplica el cambio y redirige al inicio a los 10 segundos.
+- `{{ .SiteURL }}` debe ser la raíz del sitio; la página se añade después (`/pages/confirm.html`).
 - En **Authentication → Sign In / Providers → Email**, desactiva **Secure email change** para que baste con un solo botón. Si la dejas activa, Supabase enviará un correo al buzón actual y otro al nuevo, y habrá que confirmar ambos.
+- Si prefieres mantener `{{ .ConfirmationURL }}`, la web también lo soporta, pero ese enlace pasa por el verificador de Supabase y algunos gestores de correo lo consumen antes de que pulses.
 
 #### Password changed (contraseña)
 

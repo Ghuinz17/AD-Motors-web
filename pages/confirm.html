@@ -113,7 +113,8 @@
   <script>
     (async function () {
       // Supabase puede enviar los datos en el hash (#access_token=...) o en la query
-      // (?token_hash=...&type=email_change). Leemos ambos.
+      // (?token_hash=...&type=email_change). Leemos ambos al instante: el cliente
+      // de Supabase puede limpiar el hash al detectar la sesión.
       const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
       const queryParams = new URLSearchParams(window.location.search);
       const get = (key) => hashParams.get(key) || queryParams.get(key);
@@ -127,7 +128,7 @@
       const accessToken  = get('access_token');
       const refreshToken = get('refresh_token');
       const tokenHash    = get('token_hash') || get('token');
-      const type         = get('type');
+      const type         = String(get('type') || '').toLowerCase();
       const code         = get('code');
       const errorCode    = get('error') || get('error_code');
       const errorDesc    = get('error_description') || get('message');
@@ -157,6 +158,20 @@
         }
         const loginBtn = document.getElementById('successLoginBtn');
         if (loginBtn) loginBtn.classList.add('hidden');
+      }
+
+      // Con "Secure email change" activo el cambio necesita dos confirmaciones.
+      // Este aviso se usa tanto en el redirect como al verificar con token_hash.
+      function mostrarPendienteOtroCorreo() {
+        successTitle.textContent = 'Confirma también el otro correo';
+        successMsg.textContent = 'Hemos verificado este enlace. Por seguridad, el cambio se completará cuando confirmes también desde el otro buzón. Revisa ambos correos y pulsa el botón de confirmación.';
+        document.getElementById('successHomeBtn')?.classList.add('hidden');
+        const loginBtn = document.getElementById('successLoginBtn');
+        if (loginBtn) {
+          loginBtn.href = 'perfil.html?tab=cuenta';
+          loginBtn.textContent = 'Volver a mi cuenta';
+        }
+        show('stateSuccess');
       }
 
       // Acuse de un cambio que ya se aplicó (contraseña o teléfono). El
@@ -191,15 +206,7 @@
             String(usuario.new_email).toLowerCase() !== String(usuario.email || '').toLowerCase();
 
           if (cambioPendiente) {
-            successTitle.textContent = 'Confirma también el otro correo';
-            successMsg.textContent = `Hemos verificado este enlace. Por seguridad, el cambio se completará cuando confirmes también desde el otro buzón (${usuario.email || 'tu correo actual'} y ${usuario.new_email}). Revisa ambos correos y pulsa el enlace.`;
-            document.getElementById('successHomeBtn')?.classList.add('hidden');
-            const loginBtn = document.getElementById('successLoginBtn');
-            if (loginBtn) {
-              loginBtn.href = 'perfil.html?tab=cuenta';
-              loginBtn.textContent = 'Volver a mi cuenta';
-            }
-            show('stateSuccess');
+            mostrarPendienteOtroCorreo();
             return;
           }
 
@@ -252,10 +259,7 @@
       // Con "Secure email change" el primer enlace solo avisa de que hay que
       // confirmar también desde el otro buzón. No es un error.
       if (/confirmation link accepted/i.test(decode(get('message')))) {
-        successTitle.textContent = 'Confirma también el otro correo';
-        successMsg.textContent = 'Hemos verificado este enlace. Por seguridad, el cambio se completará cuando confirmes también desde el otro buzón. Revisa ambos correos y pulsa el botón de confirmación.';
-        mostrarDestinoExito('perfil.html?tab=cuenta', 'Volver a mi cuenta');
-        show('stateSuccess');
+        mostrarPendienteOtroCorreo();
         return;
       }
 
@@ -266,17 +270,56 @@
       // new_email mientras queda pendiente la segunda confirmación.
       const correoVisible = (u) => String(u?.email || u?.new_email || '');
 
+      // Cuando el enlace llega incompleto (por ejemplo, un cliente de correo
+      // recortó el hash) o ya no tiene tokens, comprobamos si el usuario ya
+      // tiene una sesión válida antes de mostrar un error definitivo.
+      async function confirmarConSesionActual(mensajeSiNoHay) {
+        // Si llegó un access_token suelto (URL recortada), lo validamos contra
+        // Supabase: es la fuente más fiable de si el cambio ya se aplicó.
+        if (accessToken) {
+          try {
+            const { data: { user } } = await db.auth.getUser(accessToken);
+            if (user) {
+              await ok(esCambioEmail || Boolean(user.new_email), correoVisible(user), user);
+              return;
+            }
+          } catch (_) { /* token no válido o ya usado: probamos la sesión actual */ }
+        }
+
+        try {
+          const { data: { session } } = await db.auth.getSession();
+          if (session?.user) {
+            await ok(esCambioEmail || Boolean(session.user?.new_email), correoVisible(session.user), session.user);
+            return;
+          }
+        } catch (_) { /* sin sesión utilizable */ }
+
+        fail(mensajeSiNoHay);
+      }
+
       try {
-        // 2) Formato actual de las plantillas de Supabase: token_hash + type.
+        // 2) Formato recomendado: token_hash + type en la propia plantilla.
         if (tokenHash) {
-          const tipo = (type || (esCambioEmail ? 'email_change' : 'email')).toLowerCase();
+          const tipo = type || (esCambioEmail ? 'email_change' : 'email');
           const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: tipo });
           if (error) throw error;
-          await ok(esCambioEmail || Boolean(data?.user?.new_email), correoVisible(data?.user), data?.user);
+
+          // Con Secure email change activo, la primera confirmación no
+          // devuelve usuario todavía: hay que confirmar el otro buzón.
+          if (esCambioEmail && !data?.user) {
+            mostrarPendienteOtroCorreo();
+            return;
+          }
+
+          await ok(
+            esCambioEmail || Boolean(data?.user?.new_email),
+            correoVisible(data?.user),
+            data?.user,
+          );
           return;
         }
 
-        // 3) Flujo PKCE: el correo trae ?code=... en lugar de token_hash.
+        // 3) Flujo PKCE / código de confirmación: ?code=...
         if (code) {
           const { data, error } = await db.auth.exchangeCodeForSession(code);
           if (error) throw error;
@@ -284,12 +327,8 @@
           return;
         }
 
-        // 4) Plantillas antiguas: access_token + refresh_token en el hash.
-        if (accessToken) {
-          if (!refreshToken) {
-            fail('El enlace ya se ha usado o ha caducado. Solicita un nuevo cambio desde Mi cuenta.');
-            return;
-          }
+        // 4) Formato clásico: access_token + refresh_token en el hash.
+        if (accessToken && refreshToken) {
           const { data, error } = await db.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken,
@@ -299,17 +338,18 @@
           return;
         }
 
-        // 5) El usuario ya tiene sesión (p. ej. volvió a cargar la página).
-        const { data: { session } } = await db.auth.getSession();
-        if (session) {
-          await ok(esCambioEmail || Boolean(session.user?.new_email), correoVisible(session.user), session.user);
-        } else {
-          fail();
-        }
+        // 5) Sin tokens o con el enlace incompleto: intentamos recuperar la
+        //    sesión actual antes de pedir que se solicite otro correo.
+        await confirmarConSesionActual(
+          'No hemos podido validar este enlace: puede que ya se haya usado o que haya llegado incompleto. ' +
+          'Revisa si el cambio ya aparece en Mi cuenta o solicita uno nuevo.',
+        );
       } catch (err) {
         const mensaje = String(err?.message || '');
         if (/auth session missing/i.test(mensaje)) {
-          fail('El enlace ya se ha usado o ha caducado. Solicita un nuevo cambio desde Mi cuenta y pulsa el botón del correo más reciente.');
+          await confirmarConSesionActual(
+            'El enlace ya se ha usado o ha caducado. Solicita un nuevo cambio desde Mi cuenta y pulsa el botón del correo más reciente.',
+          );
         } else if (/code verifier|pkce/i.test(mensaje)) {
           fail('Abre el enlace en el mismo navegador desde el que solicitaste el cambio y vuelve a intentarlo.');
         } else {
