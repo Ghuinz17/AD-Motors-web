@@ -154,7 +154,8 @@ web/
 ### Backend (SQL)
 ```
 supabase/
-└── fix-cuenta.sql   # RPC de perfil, policies y sincronización de email
+├── fix-cuenta.sql              # RPC de perfil, policies y sincronización de email
+└── cambio-correo-seguro.sql    # Cambio de correo con confirmación en el correo actual
 ```
 
 ### App móvil
@@ -212,7 +213,7 @@ ADMotors/
 |---|---|
 | **CREATE** | Registro con email, nombre, teléfono y contraseña. El sistema de autenticación envía un OTP de 8 dígitos. Tras verificarlo, se crea la fila en la tabla `usuario`. |
 | **READ** | El perfil carga los datos del usuario desde la tabla `usuario` con fallback a `user_metadata`. |
-| **UPDATE** | El usuario puede cambiar nombre, teléfono, email y contraseña desde "Mi cuenta". El nombre y el teléfono se guardan con la RPC `actualizar_mi_perfil()`. El correo usa el flujo nativo de Supabase (`updateUser({ email })`): el cambio no se aplica hasta pulsar el botón del correo de confirmación. El enlace de la plantilla usa `{{ .TokenHash }}` y `confirm.html` lo verifica con `verifyOtp`, de modo que el token no se consume al previsualizar el correo. La contraseña se actualiza con `updateUser({ password })` y Supabase envía el aviso **Password changed** con un botón. El teléfono envía un correo de confirmación mediante `signInWithOtp()`. Todos los avisos de cuenta usan Supabase Auth (sin EmailJS) y `confirm.html` muestra la pantalla de proceso completado. Requiere las policies de `supabase/fix-cuenta.sql`. |
+| **UPDATE** | El usuario puede cambiar nombre, teléfono, email y contraseña desde "Mi cuenta". El nombre y el teléfono se guardan con la RPC `actualizar_mi_perfil()`. El correo usa un flujo propio para enviar la confirmación al correo **actual**: `solicitar_cambio_correo()` guarda la solicitud y `signInWithOtp()` envía la plantilla **Magic Link** al buzón antiguo; al pulsar el botón, `confirmar_cambio_correo()` aplica el cambio en `auth.users`, `auth.identities` y `public.usuario`. Así se evita el flujo nativo `updateUser({ email })`, que envía la confirmación al correo nuevo (o a ambos con *Secure email change*). El `confirm.html` solo muestra el éxito si la RPC aplicó el cambio de verdad. La contraseña se actualiza con `updateUser({ password })` y Supabase envía el aviso **Password changed** con un botón. El teléfono envía un correo de confirmación mediante `signInWithOtp()`. Todos los avisos de cuenta usan Supabase Auth (sin EmailJS). Requiere las policies de `supabase/fix-cuenta.sql` y el script `supabase/cambio-correo-seguro.sql`. |
 | **DELETE** | Se llama a la RPC `eliminar_mi_cuenta()`, que borra el registro de `auth.users` y, por CASCADE, la fila de `usuario`. Como respaldo se mantiene el trigger que borra de Auth al borrar de `usuario`. |
 
 ### Solicitudes de visita (web + app)

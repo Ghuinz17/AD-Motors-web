@@ -108,15 +108,20 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <script src="../js/vendor/db-client.js"></script>
+  <script>
+    // Guardamos la URL ANTES de cargar config.js: supabase-js puede procesar
+    // y limpiar el hash automáticamente al crear el cliente.
+    window.__adConfirm = { search: window.location.search, hash: window.location.hash };
+  </script>
   <script src="../js/config.js"></script>
   <script src="../js/ui.js"></script>
   <script>
     (async function () {
       // Supabase puede enviar los datos en el hash (#access_token=...) o en la query
-      // (?token_hash=...&type=email_change). Leemos ambos al instante: el cliente
-      // de Supabase puede limpiar el hash al detectar la sesión.
-      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const queryParams = new URLSearchParams(window.location.search);
+      // (?token_hash=...&type=email_change). Usamos la URL capturada antes de que
+      // supabase-js la limpie.
+      const hashParams = new URLSearchParams((window.__adConfirm?.hash || '').replace(/^#/, ''));
+      const queryParams = new URLSearchParams(window.__adConfirm?.search || '');
       const get = (key) => hashParams.get(key) || queryParams.get(key);
 
       const decode = (value) => {
@@ -130,6 +135,7 @@
       const tokenHash    = get('token_hash') || get('token');
       const type         = String(get('type') || '').toLowerCase();
       const code         = get('code');
+      const solicitud    = get('solicitud');
       const errorCode    = get('error') || get('error_code');
       const errorDesc    = get('error_description') || get('message');
       const okTipo       = String(queryParams.get('ok') || queryParams.get('cambio') || '').toLowerCase();
@@ -160,8 +166,15 @@
         if (loginBtn) loginBtn.classList.add('hidden');
       }
 
-      // Con "Secure email change" activo el cambio necesita dos confirmaciones.
-      // Este aviso se usa tanto en el redirect como al verificar con token_hash.
+      function finalizarExito(titulo, mensaje) {
+        if (titulo) successTitle.textContent = titulo;
+        if (mensaje) successMsg.textContent = mensaje;
+        mostrarDestinoExito('../index.html', 'Ir al inicio');
+        show('stateSuccess');
+        setTimeout(() => { window.location.href = '../index.html'; }, 10000);
+      }
+
+      // Compatibilidad con el flujo nativo antiguo (Secure email change).
       function mostrarPendienteOtroCorreo() {
         successTitle.textContent = 'Confirma también el otro correo';
         successMsg.textContent = 'Hemos verificado este enlace. Por seguridad, el cambio se completará cuando confirmes también desde el otro buzón. Revisa ambos correos y pulsa el botón de confirmación.';
@@ -197,6 +210,7 @@
         setTimeout(() => { window.location.href = '../index.html'; }, 10000);
       }
 
+      // Éxito del flujo nativo antiguo (token_hash / access token).
       async function ok(esCambioEmail, nuevoEmail, usuario) {
         if (esCambioEmail) {
           // Con "Secure email change" activo, Supabase exige confirmar desde
@@ -223,18 +237,90 @@
             }
           }
 
-          successTitle.textContent = 'Proceso completado';
-          successMsg.textContent = nuevoEmail
-            ? `Tu dirección de correo se ha cambiado a ${nuevoEmail} correctamente. Te llevamos al inicio de la web...`
-            : 'Tu dirección de correo se ha cambiado correctamente. Te llevamos al inicio de la web...';
-          // Mantenemos la sesión abierta con el correo nuevo y volvemos al inicio.
-          mostrarDestinoExito('../index.html', 'Ir al inicio');
-          show('stateSuccess');
-          setTimeout(() => { window.location.href = '../index.html'; }, 10000);
+          finalizarExito(
+            'Proceso completado',
+            nuevoEmail
+              ? `Tu dirección de correo se ha cambiado a ${nuevoEmail} correctamente. Te llevamos al inicio de la web...`
+              : 'Tu dirección de correo se ha cambiado correctamente. Te llevamos al inicio de la web...',
+          );
           return;
         }
-        show('stateSuccess');
-        setTimeout(() => { window.location.href = '../index.html'; }, 10000);
+        finalizarExito('¡Cuenta confirmada!', successMsg.textContent);
+      }
+
+      // --- Flujo nuevo: confirmación en el correo ACTUAL ---
+      function mensajeErrorCorreo(err) {
+        const m = String(err?.message || '');
+        if (/function .*confirmar_cambio_correo|does not exist|schema cache/i.test(m)) {
+          return 'Falta configurar la base de datos. Ejecuta supabase/cambio-correo-seguro.sql en Supabase (ver manual de instalación).';
+        }
+        if (/ya está registrado|duplicate|unique/i.test(m)) {
+          return 'Ese correo ya está registrado en otra cuenta. Elige otro.';
+        }
+        if (/caducado|expir/i.test(m)) {
+          return 'El enlace ha caducado. Solicita el cambio de nuevo desde Mi cuenta.';
+        }
+        if (/ya se ha utilizado|usado/i.test(m)) {
+          return 'Este enlace ya se ha utilizado. Si no ves el cambio, solicítalo de nuevo.';
+        }
+        if (/no hemos encontrado|no encontrada/i.test(m)) {
+          return 'No hemos encontrado esta solicitud. Solicita el cambio de nuevo desde Mi cuenta.';
+        }
+        if (/correo actual|enlace que hemos enviado|sesión|iniciar sesión/i.test(m)) {
+          return 'Abre el botón del correo que hemos enviado a tu dirección actual para confirmar el cambio.';
+        }
+        return m || 'No se pudo completar el cambio de correo. Inténtalo de nuevo.';
+      }
+
+      async function asegurarSesion() {
+        // Los tokens del enlace tienen prioridad sobre cualquier sesión que ya
+        // estuviera guardada en el navegador.
+        if (accessToken && refreshToken) {
+          const { data, error } = await db.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (error) throw error;
+          return data.session;
+        }
+
+        if (code) {
+          const { data, error } = await db.auth.exchangeCodeForSession(code);
+          if (error) throw error;
+          return data.session;
+        }
+
+        // supabase-js puede haber procesado el enlace automáticamente.
+        for (let i = 0; i < 8; i++) {
+          try {
+            const { data: { session } } = await db.auth.getSession();
+            if (session?.access_token) return session;
+          } catch (_) { /* seguimos probando */ }
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+
+        throw new Error('No hemos podido iniciar sesión con este enlace. Ábrelo desde el mismo navegador en el que solicitaste el cambio o pide uno nuevo.');
+      }
+
+      async function aplicarCambioCorreo(idSolicitud) {
+        await asegurarSesion();
+
+        const { data, error } = await db.rpc('confirmar_cambio_correo', {
+          p_id: idSolicitud,
+        });
+        if (error) throw error;
+
+        const nuevoEmail = String(data || '').trim();
+
+        // Refrescar la sesión para que el token lleve ya el correo nuevo.
+        try { await db.auth.refreshSession(); } catch (_) { /* se actualizará al recargar */ }
+
+        finalizarExito(
+          'Proceso completado',
+          nuevoEmail
+            ? `Tu dirección de correo se ha cambiado a ${nuevoEmail} correctamente. Te llevamos al inicio de la web...`
+            : 'Tu dirección de correo se ha cambiado correctamente. Te llevamos al inicio de la web...',
+        );
       }
 
       // 0) Acuse de un cambio ya aplicado (contraseña o teléfono). El
@@ -270,35 +356,20 @@
       // new_email mientras queda pendiente la segunda confirmación.
       const correoVisible = (u) => String(u?.email || u?.new_email || '');
 
-      // Cuando el enlace llega incompleto (por ejemplo, un cliente de correo
-      // recortó el hash) o ya no tiene tokens, comprobamos si el usuario ya
-      // tiene una sesión válida antes de mostrar un error definitivo.
-      async function confirmarConSesionActual(mensajeSiNoHay) {
-        // Si llegó un access_token suelto (URL recortada), lo validamos contra
-        // Supabase: es la fuente más fiable de si el cambio ya se aplicó.
-        if (accessToken) {
-          try {
-            const { data: { user } } = await db.auth.getUser(accessToken);
-            if (user) {
-              await ok(esCambioEmail || Boolean(user.new_email), correoVisible(user), user);
-              return;
-            }
-          } catch (_) { /* token no válido o ya usado: probamos la sesión actual */ }
-        }
-
+      // 3) Flujo nuevo: la confirmación se envía al correo ACTUAL y el enlace
+      //    trae ?ok=correo&solicitud=<uuid>. Solo mostramos éxito si la RPC
+      //    aplica el cambio de verdad.
+      if (okTipo === 'correo' && solicitud) {
         try {
-          const { data: { session } } = await db.auth.getSession();
-          if (session?.user) {
-            await ok(esCambioEmail || Boolean(session.user?.new_email), correoVisible(session.user), session.user);
-            return;
-          }
-        } catch (_) { /* sin sesión utilizable */ }
-
-        fail(mensajeSiNoHay);
+          await aplicarCambioCorreo(solicitud);
+        } catch (err) {
+          fail(mensajeErrorCorreo(err));
+        }
+        return;
       }
 
       try {
-        // 2) Formato recomendado: token_hash + type en la propia plantilla.
+        // 4) Flujo nativo antiguo: token_hash + type en la propia plantilla.
         if (tokenHash) {
           const tipo = type || (esCambioEmail ? 'email_change' : 'email');
           const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: tipo });
@@ -319,7 +390,7 @@
           return;
         }
 
-        // 3) Flujo PKCE / código de confirmación: ?code=...
+        // 5) Flujo PKCE / código de confirmación: ?code=...
         if (code) {
           const { data, error } = await db.auth.exchangeCodeForSession(code);
           if (error) throw error;
@@ -327,7 +398,7 @@
           return;
         }
 
-        // 4) Formato clásico: access_token + refresh_token en el hash.
+        // 6) Formato clásico: access_token + refresh_token en el hash.
         if (accessToken && refreshToken) {
           const { data, error } = await db.auth.setSession({
             access_token: accessToken,
@@ -338,19 +409,13 @@
           return;
         }
 
-        // 5) Sin tokens o con el enlace incompleto: intentamos recuperar la
-        //    sesión actual antes de pedir que se solicite otro correo.
-        await confirmarConSesionActual(
-          'No hemos podido validar este enlace: puede que ya se haya usado o que haya llegado incompleto. ' +
-          'Revisa si el cambio ya aparece en Mi cuenta o solicita uno nuevo.',
-        );
+        // 7) Sin tokens: NUNCA damos el cambio por bueno solo porque haya una
+        //    sesión abierta en el navegador. Ese era el falso positivo que
+        //    redirigía al inicio sin cambiar nada en la base de datos.
+        fail('No hemos podido validar este enlace: puede que ya se haya usado o que haya llegado incompleto. Abre el botón del correo más reciente o solicita uno nuevo desde Mi cuenta.');
       } catch (err) {
         const mensaje = String(err?.message || '');
-        if (/auth session missing/i.test(mensaje)) {
-          await confirmarConSesionActual(
-            'El enlace ya se ha usado o ha caducado. Solicita un nuevo cambio desde Mi cuenta y pulsa el botón del correo más reciente.',
-          );
-        } else if (/code verifier|pkce/i.test(mensaje)) {
+        if (/code verifier|pkce/i.test(mensaje)) {
           fail('Abre el enlace en el mismo navegador desde el que solicitaste el cambio y vuelve a intentarlo.');
         } else {
           fail(mensaje || 'El enlace de confirmación ha expirado o ya fue utilizado. Solicita uno nuevo.');

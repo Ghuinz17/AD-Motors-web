@@ -149,6 +149,17 @@ Ejecuta también [`supabase/vehiculo-imagenes-orden.sql`](../supabase/vehiculo-i
 
 Es idempotente y se puede volver a ejecutar. La primera imagen de la lista (orden 0) es la portada que aparece en el catálogo y en la galería.
 
+#### Cambio de correo con confirmación en el correo actual
+
+Ejecuta también [`supabase/cambio-correo-seguro.sql`](../supabase/cambio-correo-seguro.sql). Este script:
+
+- crea la tabla `public.solicitudes_cambio_correo`;
+- crea la RPC `solicitar_cambio_correo(p_correo_nuevo)`, que guarda la solicitud del usuario autenticado;
+- crea la RPC `confirmar_cambio_correo(p_id)`, que comprueba que la sesión se creó con un enlace de correo y aplica el cambio en `auth.users`, `auth.identities` y `public.usuario`;
+- deja la tabla sin acceso directo para `anon` y `authenticated`.
+
+Es idempotente. Sin este script, al pedir el cambio de correo la web mostrará un error claro y no se aplicará nada. La plantilla de correo que se usa es **Magic Link** (no **Change email address**), como se explica en la sección 2.7.
+
 #### Si sale `permission denied for table administradores`
 
 Significa que `es_admin()` se está evaluando con los permisos del usuario en lugar de los del propietario. Vuelve a ejecutar el script completo y comprueba:
@@ -221,7 +232,7 @@ Supabase oculta el motivo real y solo devuelve ese mensaje genérico. El registr
 
 1. Ve a **Logs** en el panel de Supabase.
 2. Filtra **Log Type: Auth** y **Level: error** (importante: no **Edge**).
-3. Abre la línea del `POST /auth/v1/signup` (o `PUT /auth/v1/user` si es un cambio de correo) y mira el campo `error` del **Raw JSON**.
+3. Abre la línea del `POST /auth/v1/signup` (o `POST /auth/v1/otp` si es el enlace de cambio de correo/teléfono) y mira el campo `error` del **Raw JSON**.
 
 Causas habituales según ese campo:
 
@@ -250,23 +261,21 @@ Debe incluir el código de 8 dígitos `{{ .Token }}`. Es el código que el usuar
 
 #### Change email address (cambio de correo)
 
-La forma más fiable es enlazar directamente a `pages/confirm.html` con `{{ .TokenHash }}`. Así el enlace del correo **no consume el token al abrirse** (los antivirus y previsualizadores de correo no ejecutan JavaScript) y la página hace la verificación real con `verifyOtp`:
+**Importante:** el flujo nativo de Supabase envía el correo de confirmación al buzón **nuevo** (o a ambos si activas *Secure email change*). No existe una opción nativa para enviarlo solo al buzón **antiguo**. Por eso la web usa un flujo propio:
 
-```html
-<p>Has solicitado cambiar el correo de tu cuenta de AD Motor´s.</p>
-<p>
-  <a href="{{ .SiteURL }}/pages/confirm.html?ok=correo&token_hash={{ .TokenHash }}&type=email_change"
-     style="display:inline-block;padding:12px 24px;background:#e63946;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
-    Confirmar nuevo correo
-  </a>
-</p>
-<p>Si no has sido tú, ignora este mensaje.</p>
-```
+1. El usuario pide el cambio en **Mi cuenta**.
+2. La RPC `solicitar_cambio_correo()` guarda la solicitud en `public.solicitudes_cambio_correo`.
+3. La web envía un enlace de la plantilla **Magic Link** al correo **actual** del usuario, con `?ok=correo&solicitud=<uuid>`.
+4. Al pulsar el botón, `pages/confirm.html` llama a la RPC `confirmar_cambio_correo()`, que aplica el cambio en `auth.users`, `auth.identities` y `public.usuario`, y muestra la pantalla de proceso completado.
 
-- El enlace abre `pages/confirm.html?ok=correo&token_hash=...&type=email_change`, que verifica el token, aplica el cambio y redirige al inicio a los 10 segundos.
-- `{{ .SiteURL }}` debe ser la raíz del sitio; la página se añade después (`/pages/confirm.html`).
-- En **Authentication → Sign In / Providers → Email**, desactiva **Secure email change** para que baste con un solo botón. Si la dejas activa, Supabase enviará un correo al buzón actual y otro al nuevo, y habrá que confirmar ambos.
-- Si prefieres mantener `{{ .ConfirmationURL }}`, la web también lo soporta, pero ese enlace pasa por el verificador de Supabase y algunos gestores de correo lo consumen antes de que pulses.
+Requisitos:
+
+- Ejecuta una vez [`supabase/cambio-correo-seguro.sql`](../supabase/cambio-correo-seguro.sql) en el SQL Editor de Supabase. Crea la tabla de solicitudes, las dos RPC y los permisos.
+- Configura la plantilla **Magic Link** como se explica en el apartado siguiente. Es la plantilla que recibe el correo actual.
+- La plantilla **Change email address** ya no se usa para este flujo; puedes dejarla como está.
+- **Secure email change** no afecta a este flujo. Puedes dejarlo como prefieras.
+
+> Si no ejecutas el script SQL, la web mostrará un error claro al pedir el cambio (*"Falta configurar la base de datos..."*). No se aplicará ningún cambio.
 
 #### Password changed (contraseña)
 
@@ -289,24 +298,38 @@ La web no envía un segundo correo de contraseña: usa este aviso de Supabase. `
 
 > **Secure password change:** si está activado, Supabase puede pedir un código de reautenticación cuando la sesión tiene más de 24 horas. Como este flujo no usa códigos numéricos, desactívalo si quieres que el cambio de contraseña se aplique directamente y solo se envíe el aviso con el botón.
 
-#### Magic Link or OTP (confirmación del teléfono)
+#### Magic Link or OTP (confirmación de correo y teléfono)
 
-El teléfono se guarda en `public.usuario.phone`, no en `auth.users.phone`, así que la notificación **Phone number changed** no se dispara. Para enviar el botón de confirmación, la web usa `db.auth.signInWithOtp()` con la plantilla **Magic Link** (en el panel puede aparecer como **Magic Link or OTP**). Configúrala con un botón y sin código numérico:
+Esta plantilla se usa para **dos** cosas:
+
+- el enlace que confirma el **cambio de correo** y que llega al correo **actual**;
+- el aviso de **cambio de teléfono**.
+
+Configúrala con un botón y sin código numérico. El `.Data.cambio_correo_pendiente` solo existe cuando la solicitud es un cambio de correo:
 
 ```html
+{{ if .Data.cambio_correo_pendiente }}
+<p>Has solicitado cambiar el correo de tu cuenta de AD Motor´s a
+   <strong>{{ .Data.cambio_correo_pendiente }}</strong>.</p>
+<p>Pulsa el botón para confirmar el cambio. El cambio se aplicará en ese momento.</p>
+{{ else }}
 <p>Se ha actualizado el teléfono de tu cuenta de AD Motor´s.</p>
+<p>Pulsa el botón para confirmar el cambio.</p>
+{{ end }}
 <p>
   <a href="{{ .ConfirmationURL }}"
      style="display:inline-block;padding:12px 24px;background:#e63946;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
-    Confirmar cambio de teléfono
+    Confirmar cambio
   </a>
 </p>
-<p>Si no has sido tú, contacta con soporte.</p>
+<p>Si no has sido tú, ignora este mensaje y contacta con soporte.</p>
 ```
 
 - No incluyas `{{ .Token }}` si no quieres que aparezca un código numérico.
-- El enlace vuelve a `pages/confirm.html?ok=telefono`, muestra el proceso completado, confirma el cambio y redirige al inicio a los 10 segundos.
+- El enlace de cambio de correo vuelve a `pages/confirm.html?ok=correo&solicitud=...` y aplica el cambio al pulsar el botón.
+- El enlace de teléfono vuelve a `pages/confirm.html?ok=telefono`, muestra el proceso completado y redirige al inicio a los 10 segundos.
 - Esta plantilla también se usa para el login sin contraseña; la web no ofrece ese login, así que puedes personalizarla como confirmación de cambios.
+- Si tu proyecto no admite las condicionales `{{ if ... }}`, usa un texto genérico: *"Has solicitado un cambio en tu cuenta. Pulsa el botón para confirmar."*
 
 #### Redirect URLs
 
@@ -329,7 +352,7 @@ http://127.0.0.1:5500/pages/confirm.html
 http://127.0.0.1:5500/pages/confirm.html**
 ```
 
-> **Aviso de correo cambiado:** si tienes activado **Email address changed**, Supabase enviará además un aviso al correo anterior cuando se complete el cambio. Es una medida de seguridad; puedes dejarlo o desactivarlo si prefieres recibir solo el correo de confirmación.
+> **Aviso de correo cambiado:** con este flujo propio, el correo antiguo ya recibe el enlace de confirmación; no se envía el aviso nativo **Email address changed** de Supabase porque el cambio no pasa por `updateUser({ email })`. Puedes dejar esa notificación activada o desactivada; no afecta al cambio.
 
 > **`Auth session missing!`:** este error aparece cuando se abre un enlace caducado, ya usado o en otro navegador. La página `confirm.html` lo explica y pide solicitar un enlace nuevo. No se debe a un fallo del SMTP.
 

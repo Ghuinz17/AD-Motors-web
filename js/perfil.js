@@ -48,15 +48,6 @@ async function initPerfil() {
   setVal('settingTelefono', telefonoActual);
   setVal('settingEmail',    user.email);
 
-  // Si hay un cambio de correo pendiente de confirmar, avisar al cargar.
-  if (user.new_email) {
-    const aviso = document.getElementById('emailEnviadoAviso');
-    if (aviso) {
-      aviso.innerHTML = `<i class="fa-solid fa-circle-info" style="color:var(--primary);margin-right:.35rem"></i> Cambio pendiente a <strong>${escapeHtml(user.new_email)}</strong>. Abre ese correo y pulsa el botón de confirmación.`;
-      aviso.classList.remove('hidden');
-    }
-  }
-
   // Activar tab según query param
   const tab = new URLSearchParams(window.location.search).get('tab') || 'solicitudes';
   switchTab(tab);
@@ -86,6 +77,13 @@ async function enviarCorreoConfirmacionTelefono() {
   if (!user?.email) {
     return { error: new Error('La cuenta no tiene un correo asociado.') };
   }
+
+  // Evita que la plantilla muestre un cambio de correo pendiente antiguo.
+  try {
+    await db.auth.updateUser({
+      data: { ...(user.user_metadata || {}), cambio_correo_pendiente: null },
+    });
+  } catch { /* no bloqueante */ }
 
   const redirectTo = new URL('confirm.html?ok=telefono', window.location.href).href;
   const { error } = await db.auth.signInWithOtp({
@@ -263,9 +261,14 @@ async function handleUpdatePerfil(e) {
 }
 
 // ---- CAMBIAR EMAIL ----
-// Flujo nativo de Supabase: envía un correo al nuevo buzón con un botón de
-// confirmación. El cambio se aplica al pulsar ese botón y confirm.html muestra
-// la pantalla de proceso completado.
+// Supabase no permite enviar la confirmación solo al correo antiguo con su
+// flujo nativo (el nativo envía al nuevo o a ambos). Por eso usamos un flujo
+// propio:
+//   1. La RPC solicitar_cambio_correo() guarda la solicitud en la base de datos.
+//   2. Enviamos un enlace (plantilla Magic Link) al correo ACTUAL del usuario.
+//   3. Al pulsarlo, confirm.html llama a confirmar_cambio_correo(), que aplica
+//      el cambio en auth.users y en usuario.
+// El correo nuevo nunca recibe nada y no hace falta confirmarlo.
 async function handleUpdateEmail(e) {
   e.preventDefault();
   const btn      = document.getElementById('btnUpdateEmail');
@@ -288,60 +291,81 @@ async function handleUpdateEmail(e) {
   if (newEmail === String(user.email || '').toLowerCase()) {
     showToast('El email es el mismo que el actual', 'error'); return;
   }
+  if (!user.email) {
+    showToast('Tu cuenta no tiene un correo actual al que enviar la confirmación.', 'error'); return;
+  }
 
   setLoading(btn, true);
   try {
-    // El parámetro ok=correo vuelve en el enlace del correo y permite que
-    // confirm.html distinga este flujo del registro, incluso con PKCE.
-    const redirectTo = new URL('confirm.html?ok=correo', window.location.href).href;
-    const { data, error } = await db.auth.updateUser(
-      { email: newEmail },
-      { emailRedirectTo: redirectTo },
-    );
+    // 1) Guardar la solicitud en la base de datos.
+    const { data: solicitudId, error: rpcError } = await db.rpc('solicitar_cambio_correo', {
+      p_correo_nuevo: newEmail,
+    });
 
-    if (error) {
-      const msg = String(error.message || '');
-      if (/already|registrad|exists|duplicate|unique/i.test(msg)) {
+    if (rpcError) {
+      const msg = String(rpcError.message || '');
+      if (/function .*solicitar_cambio_correo|does not exist|schema cache/i.test(msg)) {
+        throw new Error('Falta configurar la base de datos. Ejecuta supabase/cambio-correo-seguro.sql en Supabase (ver manual de instalación).');
+      }
+      if (/ya está registrado|duplicate|unique/i.test(msg)) {
         throw new Error('Ese correo ya está registrado en otra cuenta. Elige otro.');
       }
+      if (/formato válido/i.test(msg)) {
+        throw new Error('El correo no tiene un formato válido.');
+      }
+      if (/iniciar sesión|JWT|session/i.test(msg)) {
+        throw new Error('Sesión caducada. Vuelve a iniciar sesión y solicita el cambio de nuevo.');
+      }
+      throw rpcError;
+    }
+    if (!solicitudId) {
+      throw new Error('No se pudo crear la solicitud de cambio. Inténtalo de nuevo.');
+    }
+
+    // 2) Guardar el correo nuevo en metadata para que la plantilla del correo
+    //    pueda mostrarlo ({{ .Data.cambio_correo_pendiente }}).
+    try {
+      await db.auth.updateUser({
+        data: { ...(user.user_metadata || {}), cambio_correo_pendiente: newEmail },
+      });
+    } catch { /* No es imprescindible para completar el cambio. */ }
+
+    // 3) Enviar el enlace al correo ACTUAL (no al nuevo).
+    const redirectTo = new URL(
+      `confirm.html?ok=correo&solicitud=${encodeURIComponent(solicitudId)}`,
+      window.location.href,
+    ).href;
+
+    const { error: mailError } = await db.auth.signInWithOtp({
+      email: user.email,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: redirectTo,
+      },
+    });
+
+    if (mailError) {
+      const msg = String(mailError.message || '');
       if (/rate limit|too many|demasiad|only request this after|security purposes/i.test(msg)) {
         throw new Error('Has solicitado demasiados cambios seguidos. Espera unos minutos e inténtalo de nuevo.');
       }
-      if (/auth session missing|jwt expired|session/i.test(msg)) {
-        throw new Error('Sesión caducada. Vuelve a iniciar sesión y solicita el cambio de nuevo.');
-      }
-      if (/reauthenticat|aal2|mfa|factor/i.test(msg)) {
-        throw new Error('Por seguridad, vuelve a iniciar sesión y solicita el cambio de nuevo.');
-      }
-      if (/sending email|email change|smtp|send/i.test(msg)) {
+      if (/sending email|smtp|send/i.test(msg)) {
         throw new Error('No se pudo enviar el correo de confirmación. Revisa la configuración SMTP de Supabase e inténtalo de nuevo.');
       }
-      throw error;
+      throw mailError;
     }
 
-    // Si la confirmación por correo está desactivada, el cambio es inmediato.
-    if (String(data?.user?.email || '').toLowerCase() === newEmail) {
-      try {
-        const { error: syncError } = await db
-          .from('usuario')
-          .update({ email: newEmail })
-          .eq('id_usuario', user.id);
-        if (syncError) console.warn('No se pudo sincronizar el correo en usuario:', syncError);
-      } catch (syncErr) {
-        console.warn('No se pudo sincronizar el correo en usuario:', syncErr);
-      }
-      setVal('settingEmail', newEmail);
-      setValue('profileEmail', newEmail);
-      showToast('Correo actualizado correctamente', 'success');
-      mostrarConfirmacion(
-        'Correo actualizado',
-        'Tu dirección de correo se ha cambiado correctamente.'
-      );
-      return;
+    // 4) Avisar en pantalla. El cambio NO se aplica hasta abrir el enlace.
+    const aviso = document.getElementById('emailEnviadoAviso');
+    const texto = document.getElementById('emailEnviadoTexto');
+    if (texto) {
+      texto.innerHTML =
+        `Hemos enviado un enlace de confirmación a <strong>${escapeHtml(user.email)}</strong> ` +
+        `(tu correo actual). Ábrelo y pulsa el botón para cambiar tu correo a ` +
+        `<strong>${escapeHtml(newEmail)}</strong>. El cambio se aplicará al confirmar el enlace.`;
     }
-
-    document.getElementById('emailEnviadoAviso')?.classList.remove('hidden');
-    showToast('Revisa el nuevo correo: te hemos enviado un botón de confirmación', 'success');
+    aviso?.classList.remove('hidden');
+    showToast('Revisa tu correo actual: te hemos enviado el enlace de confirmación', 'success');
   } catch(err) {
     showToast('Error: ' + (err?.message || 'No se pudo solicitar el cambio'), 'error');
   } finally { setLoading(btn, false); }

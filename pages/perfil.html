@@ -98,12 +98,12 @@
         <div class="form-group">
           <label class="form-label">Nuevo correo</label>
           <div class="input-wrap"><span class="input-icon"><i class="fa-regular fa-envelope"></i></span><input type="email" id="settingEmail" class="form-input" placeholder="nuevo@email.com" oninput="this.value=this.value.replace(/\s/g,'')" maxlength="100"></div>
-          <div class="form-hint">Te enviaremos un enlace de confirmación al nuevo correo. Al confirmarlo verás un aviso de que el cambio se ha realizado.</div>
+          <div class="form-hint">Por seguridad, te enviaremos un enlace de confirmación a tu correo <strong>actual</strong>. El cambio al nuevo correo se aplicará cuando pulses el botón de ese mensaje.</div>
         </div>
         <button type="submit" id="btnUpdateEmail" class="btn btn-primary">Cambiar correo</button>
         <div id="emailEnviadoAviso" class="form-hint hidden" style="margin-top:.75rem">
           <i class="fa-solid fa-circle-info" style="color:var(--primary);margin-right:.35rem"></i>
-          Hemos enviado el correo de confirmación al nuevo correo. Pulsa el botón del mensaje para completar el cambio. Si la verificación segura está activa, también recibirás otro en el correo actual; hay que confirmar ambos.
+          <span id="emailEnviadoTexto">Hemos enviado el enlace de confirmación a tu correo actual. Ábrelo y pulsa el botón para completar el cambio.</span>
         </div>
       </form>
     </div>
