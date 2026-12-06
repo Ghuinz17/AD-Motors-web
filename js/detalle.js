@@ -18,16 +18,23 @@ async function init() {
 
 async function loadVehiculo() {
   try {
-    const { data, error } = await db
+    const consultar = (imgs) => db
       .from('vehiculo')
-      .select('*, vehiculo_imagenes(imagen)')
+      .select(`*, vehiculo_imagenes(${imgs})`)
       .eq('id_vehiculo', vehiculoId)
       .single();
 
+    let { data, error } = await consultar('imagen,orden,created_at');
+
+    // Compatibilidad mientras no se haya ejecutado la migración SQL.
+    if (error && /orden/i.test(String(error.message || ''))) {
+      ({ data, error } = await consultar('imagen,created_at'));
+    }
+
     if (error || !data) { showToast('Vehículo no encontrado', 'error'); setTimeout(() => window.location.href='../index.html', 1500); return; }
 
-    vehiculo = data;
-    imagenes = (data.vehiculo_imagenes || []).map(i => {
+    vehiculo = { ...data, vehiculo_imagenes: ordenarImagenes(data.vehiculo_imagenes) };
+    imagenes = vehiculo.vehiculo_imagenes.map(i => {
       const { data: u } = db.storage.from('ad-motors-images').getPublicUrl(i.imagen);
       return u.publicUrl;
     });

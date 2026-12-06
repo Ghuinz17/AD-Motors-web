@@ -25,9 +25,9 @@ function statusRibbonHTML(estado) {
 
 let vehiculos     = [];   // lista cargada desde la BD
 let editandoId    = null; // id del vehículo en edición (null = nuevo)
-let imgExistentes = [];   // [{ id, imagen, url }] ya guardadas del vehículo en edición
-let imgABorrar    = [];   // ids de imagen marcadas para borrar al guardar
-let imgNuevas     = [];   // [File] seleccionadas y pendientes de subir
+let imgItems      = [];   // imágenes existentes + nuevas en el orden elegido
+let imgABorrar    = [];   // [{ id, imagen }] existentes que se borrarán al guardar
+let imgDragIndex  = null; // índice de la miniatura que se está arrastrando
 let eliminarId    = null; // id pendiente de confirmar eliminación
 let visitas       = [];   // solicitudes de visita cargadas desde la BD
 let arrastrandoId = null; // fila que se está arrastrando
@@ -60,14 +60,25 @@ function denegar(msg) {
 
 // ─── Lista de vehículos ─────────────────────────────────────────────────────
 async function cargarVehiculos() {
-  const { data, error } = await db
+  const camposBase = 'id_vehiculo,marca,modelo,descripcion,precio,ano_fabricacion,tipo_combustible,transmision,potencia,orden,kilometraje,color,estado,reservado,fecha_creacion,fecha_actualizacion';
+  const consultar = (imagenes) => db
     .from('vehiculo')
-    .select('id_vehiculo,marca,modelo,descripcion,precio,ano_fabricacion,tipo_combustible,transmision,potencia,orden,kilometraje,color,estado,reservado,fecha_creacion,fecha_actualizacion,vehiculo_imagenes(id,imagen)')
+    .select(`${camposBase},vehiculo_imagenes(${imagenes})`)
     .order('orden', { ascending: true })
     .order('fecha_creacion', { ascending: false });
 
+  let { data, error } = await consultar('id,imagen,orden,created_at');
+
+  // Compatibilidad mientras no se haya ejecutado la migración SQL.
+  if (error && /orden/i.test(String(error.message || ''))) {
+    ({ data, error } = await consultar('id,imagen,created_at'));
+  }
+
   if (error) { showToast('No se pudieron cargar los vehículos', 'error'); return; }
-  vehiculos = data || [];
+  vehiculos = (data || []).map(v => ({
+    ...v,
+    vehiculo_imagenes: ordenarImagenes(v.vehiculo_imagenes),
+  }));
   renderLista();
 }
 
@@ -212,10 +223,11 @@ async function alternarEstado(id, estado) {
 // ─── Formulario crear / editar ──────────────────────────────────────────────
 function abrirFormulario(id) {
   limpiarErrores();
+  liberarUrlsNuevas();
   editandoId = id || null;
   imgABorrar = [];
-  imgNuevas  = [];
-  imgExistentes = [];
+  imgItems = [];
+  imgDragIndex = null;
 
   const v = id ? vehiculos.find(x => x.id_vehiculo === id) : null;
   document.getElementById('modalVehiculoTitulo').textContent = v ? 'Editar vehículo' : 'Nuevo vehículo';
@@ -232,7 +244,13 @@ function abrirFormulario(id) {
   setVal('vCombustible',  v?.tipo_combustible || 'GASOLINA');
   setVal('vEstado',       v?.estado || '');
 
-  imgExistentes = (v?.vehiculo_imagenes || []).map(i => ({ id: i.id, imagen: i.imagen, url: urlImagen(i.imagen) }));
+  imgItems = ordenarImagenes(v?.vehiculo_imagenes || []).map(i => ({
+    key: `e-${i.id}`,
+    tipo: 'existente',
+    id: i.id,
+    imagen: i.imagen,
+    url: urlImagen(i.imagen),
+  }));
   renderMiniaturas();
   openModal('modalVehiculo');
 }
@@ -240,38 +258,94 @@ function abrirFormulario(id) {
 function setVal(id, val) { const el = document.getElementById(id); if (el) el.value = val; }
 function getVal(id)      { return (document.getElementById(id)?.value || '').trim(); }
 
+function liberarUrlsNuevas() {
+  imgItems.forEach(i => { if (i.tipo === 'nueva') URL.revokeObjectURL(i.url); });
+}
+
 function renderMiniaturas() {
-  document.getElementById('imgExistentes').innerHTML = imgExistentes
-    .filter(i => !imgABorrar.includes(i.id))
-    .map(i => `
-      <div class="thumb-item">
-        <img src="${esc(i.url)}" alt="">
-        <button type="button" class="thumb-del" onclick="quitarExistente('${safeId(i.id)}')" title="Quitar"><i class="fa-solid fa-xmark"></i></button>
+  const cont = document.getElementById('imgGaleriaAdmin');
+  if (!cont) return;
+
+  cont.innerHTML = imgItems.map((item, idx) => `
+      <div class="thumb-item ${item.tipo === 'nueva' ? 'nueva' : ''}" draggable="true" data-index="${idx}">
+        <img src="${esc(item.url)}" alt="">
+        <span class="thumb-order">${idx + 1}</span>
+        ${idx === 0 ? '<span class="thumb-cover">Portada</span>' : ''}
+        <button type="button" class="thumb-del" onclick="quitarImagen(${idx})" title="Quitar"><i class="fa-solid fa-xmark"></i></button>
+        <div class="thumb-controls">
+          <button type="button" onclick="moverImagen(${idx},-1)" title="Subir" ${idx === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
+          <button type="button" onclick="moverImagen(${idx},1)" title="Bajar" ${idx === imgItems.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>
+        </div>
       </div>`).join('');
 
-  const nuevas = document.getElementById('imgNuevas');
-  nuevas.innerHTML = '';
-  imgNuevas.forEach((file, idx) => {
-    const div = document.createElement('div');
-    div.className = 'thumb-item nueva';
-    const img = document.createElement('img');
-    img.src = URL.createObjectURL(file);
-    const btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'thumb-del'; btn.title = 'Quitar';
-    btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
-    btn.onclick = () => { imgNuevas.splice(idx, 1); renderMiniaturas(); };
-    div.append(img, btn);
-    nuevas.appendChild(div);
+  conectarArrastreImagenes();
+}
+
+function conectarArrastreImagenes() {
+  const cont = document.getElementById('imgGaleriaAdmin');
+  if (!cont) return;
+
+  cont.querySelectorAll('.thumb-item').forEach(el => {
+    el.addEventListener('dragstart', e => {
+      imgDragIndex = Number(el.dataset.index);
+      el.classList.add('arrastrando');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(imgDragIndex));
+    });
+    el.addEventListener('dragover', e => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (Number(el.dataset.index) !== imgDragIndex) el.classList.add('drop-target');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drop-target'));
+    el.addEventListener('drop', e => {
+      e.preventDefault();
+      el.classList.remove('drop-target');
+      const desde = imgDragIndex ?? Number(e.dataTransfer.getData('text/plain'));
+      const hasta = Number(el.dataset.index);
+      if (!Number.isInteger(desde) || desde === hasta) return;
+      moverImagenA(desde, hasta);
+    });
+    el.addEventListener('dragend', () => {
+      imgDragIndex = null;
+      cont.querySelectorAll('.thumb-item')
+        .forEach(t => t.classList.remove('arrastrando', 'drop-target'));
+    });
   });
 }
 
-function quitarExistente(id) { imgABorrar.push(id); renderMiniaturas(); }
+function moverImagenA(desde, hasta) {
+  if (desde < 0 || hasta < 0 || desde >= imgItems.length || hasta >= imgItems.length) return;
+  const [movida] = imgItems.splice(desde, 1);
+  imgItems.splice(hasta, 0, movida);
+  imgDragIndex = null;
+  renderMiniaturas();
+}
+
+function moverImagen(idx, delta) { moverImagenA(idx, idx + delta); }
+
+function quitarImagen(idx) {
+  const item = imgItems[idx];
+  if (!item) return;
+  if (item.tipo === 'existente') {
+    imgABorrar.push({ id: item.id, imagen: item.imagen });
+  } else {
+    URL.revokeObjectURL(item.url);
+  }
+  imgItems.splice(idx, 1);
+  renderMiniaturas();
+}
 
 function onSeleccionImagenes(e) {
   for (const file of e.target.files) {
     if (!TIPOS_IMG.includes(file.type)) { showToast(`«${file.name}»: formato no permitido`, 'error'); continue; }
     if (file.size > MAX_IMG_BYTES)      { showToast(`«${file.name}» supera los 5 MB`, 'error'); continue; }
-    imgNuevas.push(file);
+    imgItems.push({
+      key: `n-${Date.now()}-${imgItems.length}`,
+      tipo: 'nueva',
+      file,
+      url: URL.createObjectURL(file),
+    });
   }
   e.target.value = '';
   renderMiniaturas();
@@ -358,11 +432,25 @@ async function guardarVehiculo(e) {
     }
 
     await borrarImagenesMarcadas();
-    const fallos = await subirImagenesNuevas(id);
+    const { fallos, idsNuevas } = await subirImagenesNuevas(id);
+
+    // Orden final: existentes conservadas + nuevas que se hayan subido.
+    const idsFinales = imgItems
+      .map(item => item.tipo === 'existente' ? item.id : idsNuevas.get(item.key))
+      .filter(Boolean);
+
+    const ordenGuardado = await guardarOrdenImagenes(idsFinales);
 
     closeModal('modalVehiculo');
     await cargarVehiculos();
-    showToast(fallos ? `Guardado, pero ${fallos} imagen(es) no se pudieron subir` : 'Vehículo guardado', fallos ? 'info' : 'success');
+
+    if (fallos) {
+      showToast(`Guardado, pero ${fallos} imagen(es) no se pudieron subir`, 'info');
+    } else if (!ordenGuardado) {
+      showToast('Vehículo guardado, pero no se pudo guardar el orden de las imágenes', 'error');
+    } else {
+      showToast('Vehículo guardado', 'success');
+    }
   } catch (_) {
     showToast('No se pudo guardar el vehículo', 'error');
   } finally {
@@ -372,24 +460,70 @@ async function guardarVehiculo(e) {
 
 async function borrarImagenesMarcadas() {
   if (!imgABorrar.length) return;
-  const rutas = imgExistentes.filter(i => imgABorrar.includes(i.id)).map(i => i.imagen);
+  const rutas = imgABorrar.map(i => i.imagen).filter(Boolean);
   if (rutas.length) await db.storage.from(BUCKET).remove(rutas);
-  await db.from('vehiculo_imagenes').delete().in('id', imgABorrar);
+  await db.from('vehiculo_imagenes').delete().in('id', imgABorrar.map(i => i.id));
 }
 
-// Devuelve cuántas imágenes fallaron
+// Sube las imágenes nuevas y devuelve sus ids para poder ordenarlas.
 async function subirImagenesNuevas(vehiculoId) {
   let fallos = 0;
-  for (let i = 0; i < imgNuevas.length; i++) {
-    const file = imgNuevas[i];
+  const idsNuevas = new Map();
+  const nuevas = imgItems.filter(i => i.tipo === 'nueva');
+
+  for (let i = 0; i < nuevas.length; i++) {
+    const item = nuevas[i];
+    const file = item.file;
     const ext  = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
     const ruta = `${vehiculoId}-${Date.now()}-${i}.${ext}`;
+    const posicion = imgItems.indexOf(item);
+
     const { error: upErr } = await db.storage.from(BUCKET).upload(ruta, file, { contentType: file.type });
     if (upErr) { fallos++; continue; }
-    const { error: dbErr } = await db.from('vehiculo_imagenes').insert([{ id_vehiculo: vehiculoId, imagen: ruta }]);
-    if (dbErr) { fallos++; await db.storage.from(BUCKET).remove([ruta]); }
+
+    let { data, error: dbErr } = await db
+      .from('vehiculo_imagenes')
+      .insert([{ id_vehiculo: vehiculoId, imagen: ruta, orden: posicion }])
+      .select('id')
+      .single();
+
+    // Compatibilidad mientras no se haya ejecutado la migración SQL.
+    if (dbErr && /orden/i.test(String(dbErr.message || ''))) {
+      ({ data, error: dbErr } = await db
+        .from('vehiculo_imagenes')
+        .insert([{ id_vehiculo: vehiculoId, imagen: ruta }])
+        .select('id')
+        .single());
+    }
+
+    if (dbErr) {
+      fallos++;
+      await db.storage.from(BUCKET).remove([ruta]);
+    } else {
+      idsNuevas.set(item.key, data.id);
+    }
   }
-  return fallos;
+  return { fallos, idsNuevas };
+}
+
+async function guardarOrdenImagenes(ids) {
+  if (!ids.length) return true;
+
+  const { error } = await db.rpc('reordenar_imagenes', { p_ids: ids });
+  if (!error) return true;
+  console.warn('No se pudo usar reordenar_imagenes; guardando una a una:', error);
+
+  for (let i = 0; i < ids.length; i++) {
+    const { error: updateError } = await db
+      .from('vehiculo_imagenes')
+      .update({ orden: i })
+      .eq('id', ids[i]);
+    if (updateError) {
+      console.warn('No se pudo guardar el orden de las imágenes:', updateError);
+      return false;
+    }
+  }
+  return true;
 }
 
 // ─── Eliminar ───────────────────────────────────────────────────────────────

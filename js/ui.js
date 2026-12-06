@@ -162,6 +162,19 @@ function showToast(msg, type = "info", duration = 3500) {
   }, duration);
 }
 
+/* Ordena las imágenes de un vehículo por su campo `orden`.
+   Si aún no existe la columna o está a 0, usa created_at como respaldo. */
+function ordenarImagenes(lista) {
+  return [...(lista || [])].sort((a, b) => {
+    const oa = Number(a?.orden ?? 0);
+    const ob = Number(b?.orden ?? 0);
+    if (oa !== ob) return oa - ob;
+    return String(a?.created_at || "").localeCompare(
+      String(b?.created_at || ""),
+    );
+  });
+}
+
 /* ---- DRAWER / MENÚ ---- */
 function initHeader() {
   const btnMenu = document.getElementById("btnMenu");
@@ -171,6 +184,25 @@ function initHeader() {
   const btnLogout = document.getElementById("btnLogout");
   const loginBtn = document.getElementById("headerLoginBtn");
   const userAvatar = document.getElementById("userAvatar");
+
+  // El círculo del perfil lleva siempre a la pestaña "Mi cuenta".
+  if (userAvatar) {
+    userAvatar.setAttribute("role", "button");
+    userAvatar.setAttribute("tabindex", "0");
+    userAvatar.setAttribute("aria-label", "Ir a mi cuenta");
+
+    const irAMiCuenta = () => {
+      window.location.href = getBasePath() + "pages/perfil.html?tab=cuenta";
+    };
+
+    userAvatar.addEventListener("click", irAMiCuenta);
+    userAvatar.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        irAMiCuenta();
+      }
+    });
+  }
 
   function openDrawer() {
     overlay?.classList.add("open");

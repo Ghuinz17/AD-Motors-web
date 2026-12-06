@@ -105,6 +105,15 @@ Solo se pueden solicitar visitas de vehículos disponibles. Además, el teléfon
 3. El orden se guarda automáticamente y es el que se muestra por defecto en el catálogo público.
 4. Al crear un vehículo nuevo, este entra arriba del todo; colócalo donde quieras con el arrastre.
 
+### Ordenar las fotos de un vehículo
+
+1. Pulsa **Editar** en el vehículo que quieras modificar.
+2. En la sección **Imágenes**, arrastra las miniaturas o usa las flechas de subir/bajar.
+3. La primera imagen lleva la etiqueta **Portada** y será la que se vea en el catálogo y al abrir la ficha.
+4. Pulsa **Guardar** para aplicar el nuevo orden.
+
+Las imágenes nuevas que añadas se colocan en la posición donde las dejes antes de guardar.
+
 ---
 
 ## Cómo contactar con soporte

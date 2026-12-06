@@ -70,9 +70,10 @@ CREATE TABLE vehiculo (
 
 -- Imágenes de vehículos
 CREATE TABLE vehiculo_imagenes (
-  id_imagen   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   id_vehiculo text REFERENCES vehiculo(id_vehiculo) ON DELETE CASCADE,
   imagen      text,
+  orden       integer NOT NULL DEFAULT 0,
   created_at  timestamptz DEFAULT now()
 );
 
@@ -136,6 +137,17 @@ Después de las policies anteriores, ejecuta también [`supabase/fix-cuenta.sql`
 - crea un trigger que mantiene `usuario.email` sincronizado cuando cambia el correo en Auth.
 
 Es idempotente: se puede volver a ejecutar sin perder datos. El script guarda primero las RPC y las policies y, si el rol del SQL Editor no puede crear el trigger sobre `auth.users`, muestra un aviso y continúa sin abortar el script. La RPC `eliminar_mi_cuenta()` y el resto de funciones de catálogo deben existir ya en el proyecto; si instalas desde cero, créalas antes de probar el borrado de cuenta.
+
+#### Orden de las imágenes del vehículo
+
+Ejecuta también [`supabase/vehiculo-imagenes-orden.sql`](../supabase/vehiculo-imagenes-orden.sql). Este script:
+
+- añade la columna `orden` a `vehiculo_imagenes`;
+- rellena el orden inicial según la fecha de subida, sin alterar el orden actual;
+- crea la RPC `reordenar_imagenes(p_ids)` para guardar el orden de las miniaturas;
+- añade la policy de `UPDATE` necesaria para administradores.
+
+Es idempotente y se puede volver a ejecutar. La primera imagen de la lista (orden 0) es la portada que aparece en el catálogo y en la galería.
 
 #### Si sale `permission denied for table administradores`
 

@@ -72,7 +72,7 @@ AD Motor's es una plataforma de dos capas:
                              ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │  vehiculo_imagenes                                                  │
-│  id_imagen (uuid, PK) | id_vehiculo (FK) | imagen | created_at     │
+│  id (uuid, PK) | id_vehiculo (FK) | imagen | orden | created_at     │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -203,7 +203,7 @@ ADMotors/
 |---|---|---|
 | **CREATE** | El administrador rellena el formulario con marca, modelo, precio, año, combustible, transmisión, potencia (CV), kilometraje, color y fotos. Se inserta en la tabla `vehiculo` y las imágenes en `vehiculo_imagenes` mediante el almacenamiento. | panel web `admin.html` |
 | **READ** | Se obtienen todos los vehículos ordenados por el campo `orden` (el que fija el administrador), con fecha de creación como desempate. En el detalle se cargan también las imágenes asociadas. | `index.html`, `pages/detalle.html`, `admin.html` |
-| **UPDATE** | El administrador modifica los campos del vehículo y su estado (activo, reservado o vendido), y puede reordenar el catálogo arrastrando las filas o con los botones de subir/bajar; la RPC `reordenar_vehiculos()` persiste el orden. | `admin.html` |
+| **UPDATE** | El administrador modifica los campos del vehículo y su estado (activo, reservado o vendido), puede reordenar el catálogo arrastrando las filas o con los botones de subir/bajar y puede ordenar las imágenes de cada vehículo; las RPC `reordenar_vehiculos()` y `reordenar_imagenes()` persisten ambos órdenes. | `admin.html` |
 | **DELETE** | Se eliminan primero las imágenes del Storage y luego la fila de la base de datos. | `detalleVehiculoScreen` |
 
 ### Usuarios (web)

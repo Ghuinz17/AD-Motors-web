@@ -4,14 +4,24 @@ let allVehiculos = [];
 
 async function loadVehiculos() {
   try {
-    const { data, error } = await db
+    const consultar = (imagenes) => db
       .from("vehiculo")
-      .select("*, vehiculo_imagenes(imagen)")
+      .select(`*, vehiculo_imagenes(${imagenes})`)
       .order("orden", { ascending: true })
       .order("fecha_creacion", { ascending: false });
 
+    let { data, error } = await consultar("imagen,orden,created_at");
+
+    // Compatibilidad mientras no se haya ejecutado la migración SQL.
+    if (error && /orden/i.test(String(error.message || ""))) {
+      ({ data, error } = await consultar("imagen,created_at"));
+    }
+
     if (error) throw error;
-    allVehiculos = data || [];
+    allVehiculos = (data || []).map(v => ({
+      ...v,
+      vehiculo_imagenes: ordenarImagenes(v.vehiculo_imagenes),
+    }));
 
     const conteo = { disponible: 0, reservado: 0, vendido: 0 };
     allVehiculos.forEach(v => { conteo[estadoVehiculo(v)]++; });
