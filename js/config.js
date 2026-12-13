@@ -18,7 +18,7 @@ const EMAILJS_SERVICE_ID_SOPORTE  = 'service_31fvthj';
 const EMAILJS_TEMPLATE_SOPORTE    = 'template_gpx18w5';
 
 // --- Email del administrador ---
-const ADMIN_EMAIL = 'moleroprogramador@gmail.com';
+const ADMIN_EMAIL = 'ajmolero797@gmail.com';
 
 // --- Inicializar clientes ---
 const { createClient } = supabase;

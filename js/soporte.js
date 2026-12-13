@@ -80,36 +80,59 @@ async function handleSoporte(e) {
   };
 
   try {
-    // Inicializar segunda cuenta de EmailJS para soporte
-    emailjs.init(EMAILJS_PUBLIC_KEY_SOPORTE);
-
-    await emailjs.send(EMAILJS_SERVICE_ID_SOPORTE, EMAILJS_TEMPLATE_SOPORTE, {
-      to_email: ADMIN_EMAIL,
-      admin_email: ADMIN_EMAIL,
-      nombre: email,
-      vehiculo: tipoLabels[tipo] || tipo,
-      icono: "!",
-      titulo: "Nueva consulta de soporte",
-      subtitulo: tipoLabels[tipo] || tipo,
-      mensaje: descripcion,
-      campo1_label: "Asunto",
-      campo1_valor: asunto,
-      campo2_label: "Email del usuario",
-      campo2_valor: email,
-      fecha: new Date().toLocaleString("es-ES"),
-      nota_final: `Este mensaje fue enviado desde el formulario de soporte de AD Motor's.`,
-    });
-
-    // Restaurar la cuenta principal para el resto de la app
-    emailjs.init(EMAILJS_PUBLIC_KEY);
+    // La segunda cuenta de EmailJS (soporte) se identifica con su propia
+    // clave pública como cuarto argumento, sin tocar la cuenta principal.
+    await emailjs.send(
+      EMAILJS_SERVICE_ID_SOPORTE,
+      EMAILJS_TEMPLATE_SOPORTE,
+      {
+        to_email: ADMIN_EMAIL,
+        admin_email: ADMIN_EMAIL,
+        nombre: email,
+        reply_to: email,
+        vehiculo: tipoLabels[tipo] || tipo,
+        icono: "!",
+        titulo: "Nueva consulta de soporte",
+        subtitulo: tipoLabels[tipo] || tipo,
+        mensaje: descripcion,
+        campo1_label: "Asunto",
+        campo1_valor: asunto,
+        campo2_label: "Email del usuario",
+        campo2_valor: email,
+        fecha: new Date().toLocaleString("es-ES"),
+        nota_final: `Este mensaje fue enviado desde el formulario de soporte de AD Motor's.`,
+      },
+      EMAILJS_PUBLIC_KEY_SOPORTE,
+    );
 
     closeModal("modalSoporte");
     document.getElementById("formSoporte")?.reset();
     showToast("Mensaje enviado. Te responderemos pronto", "success");
   } catch (err) {
-    console.error("Error soporte:", err);
-    showToast("Error al enviar. Inténtalo de nuevo", "error");
+    console.error("Error soporte:", {
+      status: err?.status,
+      text: err?.text,
+      message: err?.message,
+      error: err,
+    });
+    showToast(mensajeErrorSoporte(err), "error");
   } finally {
     setLoading(btn, false);
   }
+}
+
+function mensajeErrorSoporte(err) {
+  const status = Number(err?.status);
+  const detalle = String(err?.text || err?.message || "");
+
+  if (!navigator.onLine) return "No hay conexión a internet";
+  if (status === 400) return "La clave pública de soporte no es válida";
+  if (status === 412 || /invalid grant|gmail/i.test(detalle)) {
+    return "Hay que reconectar Gmail en la cuenta de EmailJS de soporte";
+  }
+  if (status === 422) {
+    return "La plantilla de soporte no tiene un destinatario válido";
+  }
+  if (status === 429) return "Se ha alcanzado el límite de envíos de EmailJS";
+  return "Error al enviar. Inténtalo de nuevo";
 }
