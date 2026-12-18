@@ -259,6 +259,29 @@ Ve a **Authentication → Emails → Email Templates** y revisa estas plantillas
 
 Debe incluir el código de 8 dígitos `{{ .Token }}`. Es el código que el usuario escribe en las 8 casillas de `pages/auth.html`.
 
+#### Reset password (recuperación de contraseña)
+
+Es la plantilla que se envía cuando el usuario pulsa **¿Has olvidado tu contraseña?** en `pages/auth.html`.
+
+- El enlace debe usar `{{ .ConfirmationURL }}`; no escribas la URL a mano.
+- La web llama a `resetPasswordForEmail()` con `redirectTo` apuntando a `pages/resetPassword.html`.
+- Ejemplo de botón:
+
+```html
+<p>Has solicitado restablecer la contraseña de tu cuenta de AD Motor´s.</p>
+<p>
+  <a href="{{ .ConfirmationURL }}"
+     style="display:inline-block;padding:12px 24px;background:#e63946;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">
+    Crear nueva contraseña
+  </a>
+</p>
+<p>Si no has sido tú, ignora este mensaje. El enlace caduca y solo puede usarse una vez.</p>
+```
+
+- Añade `https://<tu-dominio>/pages/resetPassword.html` (o `https://<tu-dominio>/**`) a **Authentication → URL Configuration → Redirect URLs**.
+- `pages/resetPassword.html` ya existente acepta el hash `#access_token=...&refresh_token=...&type=recovery` que genera Supabase con `{{ .ConfirmationURL }}`.
+- Al cambiar la contraseña se muestra la confirmación y se envía el aviso **Password changed** si está activado.
+
 #### Change email address (cambio de correo)
 
 **Importante:** el flujo nativo de Supabase envía el correo de confirmación al buzón **nuevo** (o a ambos si activas *Secure email change*). No existe una opción nativa para enviarlo solo al buzón **antiguo**. Por eso la web usa un flujo propio:
@@ -343,7 +366,16 @@ https://<tu-dominio>/confirm.html**
 https://<tu-dominio>/pages/confirm.html
 https://<tu-dominio>/pages/confirm.html**
 https://<tu-dominio>/pages/perfil.html
+https://<tu-dominio>/pages/resetPassword.html
 ```
+
+Si el panel limita el número de Redirect URLs, puedes sustituir las anteriores por una sola entrada con comodín:
+
+```text
+https://<tu-dominio>/**
+```
+
+Esa entrada cubre también `pages/resetPassword.html`, `pages/confirm.html`, `pages/perfil.html` y cualquier parámetro de la URL.
 
 Para probar en local con Live Server, añade también las URLs que uses (el puerto puede variar):
 
