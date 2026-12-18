@@ -38,7 +38,7 @@ AD Motor's es una plataforma para comprar vehículos de ocasión. Desde la web p
 2. Introduce tu email y contraseña.
 3. Pulsa el botón **Iniciar sesión**.
 
-Si has olvidado tu contraseña, pulsa **¿Has olvidado tu contraseña?** en la pantalla de inicio de sesión. Introduce tu correo y recibirás un enlace para crear una nueva contraseña. Revisa también la carpeta de spam. Por seguridad, el enlace caduca y solo puede usarse una vez.
+Si has olvidado tu contraseña, pulsa **He olvidado mi contraseña** en la pantalla de inicio de sesión. Introduce tu correo y recibirás un enlace para crear una nueva contraseña. Revisa también la carpeta de spam. Por seguridad, el enlace caduca y solo puede usarse una vez.
 
 ---
 

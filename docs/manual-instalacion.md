@@ -261,7 +261,7 @@ Debe incluir el código de 8 dígitos `{{ .Token }}`. Es el código que el usuar
 
 #### Reset password (recuperación de contraseña)
 
-Es la plantilla que se envía cuando el usuario pulsa **¿Has olvidado tu contraseña?** en `pages/auth.html`.
+Es la plantilla que se envía cuando el usuario pulsa **He olvidado mi contraseña** en `pages/auth.html`.
 
 - El enlace debe usar `{{ .ConfirmationURL }}`; no escribas la URL a mano.
 - La web llama a `resetPasswordForEmail()` con `redirectTo` apuntando a `pages/resetPassword.html`.
