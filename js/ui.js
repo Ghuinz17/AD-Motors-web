@@ -182,6 +182,7 @@ function initHeader() {
   const drawer = document.getElementById("drawer");
   const btnClose = document.getElementById("btnCloseDrawer");
   const btnLogout = document.getElementById("btnLogout");
+  const logoutWrap = btnLogout?.closest(".drawer-footer");
   const loginBtn = document.getElementById("headerLoginBtn");
   const userAvatar = document.getElementById("userAvatar");
 
@@ -224,6 +225,7 @@ function initHeader() {
   // Rellenar datos usuario en drawer
   db.auth.getUser().then(({ data: { user } }) => {
     if (user) {
+      logoutWrap?.classList.remove("hidden");
       // Ocultar botón login, mostrar avatar
       loginBtn?.classList.add("hidden");
       userAvatar?.classList.remove("hidden");
@@ -262,6 +264,7 @@ function initHeader() {
           if (drawerName) drawerName.textContent = nombre;
         });
     } else {
+      logoutWrap?.classList.add("hidden");
       loginBtn?.classList.remove("hidden");
       userAvatar?.classList.add("hidden");
       document.getElementById("btnAdmin")?.classList.add("hidden");
