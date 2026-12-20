@@ -79,9 +79,9 @@ Solo se pueden solicitar visitas de vehículos disponibles. Además, el teléfon
 
 ## Cómo reservar una cita con el chatbot
 
-En la página de inicio y en el detalle de cada vehículo verás un botón flotante **Reservar cita** en la esquina inferior derecha. El asistente te guía paso a paso:
+En la página de inicio y en el detalle de cada vehículo verás un botón flotante **Reservar visita** en la esquina inferior derecha. El asistente te guía paso a paso:
 
-1. Pulsa **Reservar cita**. Si no has iniciado sesión, el asistente te mostrará un botón **Iniciar sesión**. Solo las cuentas con sesión iniciada pueden reservar.
+1. Pulsa **Reservar visita**. Si no has iniciado sesión, el asistente te mostrará un botón **Iniciar sesión**. Solo las cuentas con sesión iniciada pueden reservar.
 2. Si abres el chat desde el detalle de un vehículo, el asistente te propondrá reservar la visita para ese coche. Desde la página de inicio podrás elegir el vehículo entre los disponibles.
 3. Elige el día entre los que tienen huecos libres y, después, la hora disponible.
 4. Revisa tu nombre y teléfono (puedes cambiarlos). El teléfono debe tener 9 dígitos.

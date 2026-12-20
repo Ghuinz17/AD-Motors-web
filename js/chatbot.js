@@ -1,5 +1,5 @@
 // ============================================================
-// AD Motor´s — Chatbot de reserva de citas
+// AD Motor´s — Chatbot de reserva de visitas
 //
 // Widget flotante guiado por botones. No usa IA externa:
 // consulta la configuración y la disponibilidad real en Supabase
@@ -234,7 +234,7 @@
     state.token++;
     const token = state.token;
 
-    setSubtitle("Reserva de citas");
+    setSubtitle("Reserva de visitas");
     setFoot("Horario de citas: consultando…");
     addBot(
       "<p>¡Hola! Soy el asistente de <strong>AD Motor´s</strong>.</p><p>Te ayudo a reservar una visita para ver uno de nuestros vehículos.</p>",
@@ -808,7 +808,7 @@
               <span class="chatbot-logo"><i class="fa-solid fa-car-side"></i></span>
               <div>
                 <strong id="chatbotTitle">Asistente AD Motor´s</strong>
-                <small id="chatbotSubtitle">Reserva de citas</small>
+                <small id="chatbotSubtitle">Reserva de visitas</small>
               </div>
             </div>
             <div class="chatbot-head-actions">
@@ -824,9 +824,9 @@
           <div id="chatbotReplies" class="chatbot-replies"></div>
           <div id="chatbotFoot" class="chatbot-foot">Citas: lunes a viernes · 09:00–21:00</div>
         </section>
-        <button type="button" id="chatbotToggle" class="chatbot-toggle" aria-controls="chatbotPanel" aria-expanded="false" title="Reservar cita">
+        <button type="button" id="chatbotToggle" class="chatbot-toggle" aria-controls="chatbotPanel" aria-expanded="false" title="Reservar visita">
           <i class="fa-regular fa-calendar-check"></i>
-          <span class="chatbot-toggle-text">Reservar cita</span>
+          <span class="chatbot-toggle-text">Reservar visita</span>
         </button>
       </div>`,
     );
