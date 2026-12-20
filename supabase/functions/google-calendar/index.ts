@@ -11,14 +11,18 @@
 //   GOOGLE_CALENDAR_ID           (correo/ID del calendario compartido)
 //   CALENDAR_WEBHOOK_SECRET      (cabecera x-calendar-secret del webhook)
 //
-// SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase.
+// SUPABASE_URL y la clave de servicio (SUPABASE_SECRET_KEYS o, en
+// proyectos antiguos, SUPABASE_SERVICE_ROLE_KEY) los inyecta Supabase.
 // ============================================================
+
+import "jsr:@supabase/functions-js@^2.0.0/edge-runtime.d.ts";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 const TIMEZONE = "Europe/Madrid";
 const SCOPE = "https://www.googleapis.com/auth/calendar";
 
+// deno-lint-ignore no-explicit-any
 type JsonRecord = Record<string, any>;
 
 let serviceAccountCache: JsonRecord | null = null;
@@ -138,8 +142,39 @@ function supabaseUrl(): string {
   return requireEnv("SUPABASE_URL").replace(/\/+$/, "");
 }
 
+function supabaseSecretKey(): string {
+  // Proyectos nuevos: SUPABASE_SECRET_KEYS es un JSON con las claves secretas.
+  const secretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (secretKeys) {
+    try {
+      const parsed = JSON.parse(secretKeys);
+      if (typeof parsed === "string" && parsed) return parsed;
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.default === "string" && parsed.default) {
+          return parsed.default;
+        }
+        const first = Object.values(parsed).find((value): value is string =>
+          typeof value === "string" && value.length > 0
+        );
+        if (first) return first;
+      }
+    } catch {
+      // Si el formato no es JSON válido, probar la variable heredada.
+    }
+  }
+
+  // Proyectos con la clave service_role clásica.
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (legacy) return legacy;
+
+  throw new Error(
+    "Falta configurar la clave de servicio de Supabase " +
+      "(SUPABASE_SECRET_KEYS o SUPABASE_SERVICE_ROLE_KEY)",
+  );
+}
+
 function supabaseHeaders(): Record<string, string> {
-  const key = requireEnv("SUPABASE_SERVICE_ROLE_KEY");
+  const key = supabaseSecretKey();
   return {
     apikey: key,
     Authorization: `Bearer ${key}`,
@@ -170,26 +205,16 @@ async function claimCita(id: string): Promise<JsonRecord | null> {
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
 
-async function fetchCita(id: string): Promise<JsonRecord | null> {
+async function patchCita(
+  id: string,
+  patch: JsonRecord,
+  filtroExtra = "",
+): Promise<JsonRecord[]> {
   const url = `${supabaseUrl()}/rest/v1/solicitudes_revision` +
-    `?id=eq.${encodeURIComponent(id)}&select=*`;
-  const res = await fetch(url, { headers: supabaseHeaders() });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(
-      `No se pudo leer la cita (${res.status}): ${text.slice(0, 250)}`,
-    );
-  }
-  const rows = await res.json();
-  return Array.isArray(rows) && rows.length ? rows[0] : null;
-}
-
-async function patchCita(id: string, patch: JsonRecord): Promise<void> {
-  const url = `${supabaseUrl()}/rest/v1/solicitudes_revision` +
-    `?id=eq.${encodeURIComponent(id)}`;
+    `?id=eq.${encodeURIComponent(id)}${filtroExtra}`;
   const res = await fetch(url, {
     method: "PATCH",
-    headers: { ...supabaseHeaders(), Prefer: "return=minimal" },
+    headers: { ...supabaseHeaders(), Prefer: "return=representation" },
     body: JSON.stringify(patch),
   });
   if (!res.ok) {
@@ -198,6 +223,8 @@ async function patchCita(id: string, patch: JsonRecord): Promise<void> {
       `No se pudo actualizar la cita (${res.status}): ${text.slice(0, 250)}`,
     );
   }
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows : [];
 }
 
 async function fetchEmailUsuario(idUsuario: string): Promise<string> {
@@ -334,9 +361,20 @@ async function sincronizarCita(cita: JsonRecord): Promise<JsonRecord> {
       creado = true;
     }
 
-    // Si la cita se canceló mientras se sincronizaba, retirar el evento.
-    const actual = await fetchCita(String(cita.id));
-    if (!actual || actual.estado !== "CONFIRMADA") {
+    // Guardar solo si la cita sigue confirmada. Si se canceló mientras
+    // se sincronizaba, el PATCH no actualiza nada y retiramos el evento.
+    const guardado = await patchCita(
+      cita.id,
+      {
+        google_event_id: eventId,
+        google_sync_estado: "SINCRONIZADA",
+        google_sync_error: null,
+        google_sync_at: ahora,
+      },
+      "&estado=eq.CONFIRMADA",
+    );
+
+    if (!guardado.length) {
       const del = await calendarFetch(
         `/${encodeURIComponent(eventId)}`,
         { method: "DELETE" },
@@ -345,21 +383,18 @@ async function sincronizarCita(cita: JsonRecord): Promise<JsonRecord> {
       if (!del.ok && del.status !== 404 && del.status !== 410) {
         throw new Error(await leerError(del));
       }
-      await patchCita(cita.id, {
-        google_event_id: null,
-        google_sync_estado: "NO_APLICA",
-        google_sync_error: null,
-        google_sync_at: new Date().toISOString(),
-      });
+      await patchCita(
+        cita.id,
+        {
+          google_event_id: null,
+          google_sync_estado: "NO_APLICA",
+          google_sync_error: null,
+          google_sync_at: new Date().toISOString(),
+        },
+        "&estado=neq.CONFIRMADA",
+      );
       return { accion: "cancelada-durante-sincronizacion" };
     }
-
-    await patchCita(cita.id, {
-      google_event_id: eventId,
-      google_sync_estado: "SINCRONIZADA",
-      google_sync_error: null,
-      google_sync_at: ahora,
-    });
 
     return { accion: creado ? "creado" : "actualizado", eventId };
   }
@@ -411,6 +446,9 @@ Deno.serve(async (req: Request) => {
   }
   const providedSecret = req.headers.get("x-calendar-secret") || "";
   if (providedSecret !== expectedSecret) {
+    console.warn(
+      "Petición rechazada: cabecera x-calendar-secret ausente o incorrecta",
+    );
     return jsonResponse({ error: "No autorizado" }, 401);
   }
 
@@ -437,11 +475,23 @@ Deno.serve(async (req: Request) => {
   try {
     cita = await claimCita(String(id));
   } catch (err) {
-    console.error("Error reclamando cita:", err);
-    return jsonResponse({
-      ok: false,
-      error: String((err as Error)?.message || err).slice(0, 400),
-    }, 200);
+    const message = String((err as Error)?.message || err).slice(0, 400);
+    console.error("Error reclamando cita:", message);
+    // Dejar constancia del fallo para que el administrador pueda reintentar.
+    try {
+      await patchCita(
+        String(id),
+        {
+          google_sync_estado: "ERROR",
+          google_sync_error: message,
+          google_sync_at: new Date().toISOString(),
+        },
+        "&google_sync_estado=eq.PENDIENTE",
+      );
+    } catch (patchErr) {
+      console.error("No se pudo guardar el error de reclamación:", patchErr);
+    }
+    return jsonResponse({ ok: false, error: message }, 500);
   }
 
   if (!cita) return jsonResponse({ ok: true, ignored: "sin-cambios-pendientes" });
