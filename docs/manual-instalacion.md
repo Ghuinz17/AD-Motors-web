@@ -476,7 +476,8 @@ Guarda el webhook. La función solo procesa filas con `tipo = 'visita'` y `googl
 4. Cancela esa cita de prueba desde el panel y verifica que desaparece de Google Calendar.
 5. Prueba una solicitud del formulario actual: al pulsarla como administrador (**Confirmar**), debe crearse el evento.
 6. En **Administración → Calendario de disponibilidad**, bloquea una franja en un día laborable (por ejemplo, de 09:00 a 12:00) y comprueba que, al indicar ese día en el chatbot con una franja que incluya la bloqueada, solo ofrece los huecos libres a partir de las 12:00; desbloquéala después.
-7. Si algo falla, revisa **Edge Functions → google-calendar → Logs** y pulsa **Reintentar sync** en el panel.
+7. Escribe en el cuadro de texto del chat «¿Dónde están los coches?» y «¿Tienen garantía?» y comprueba que responde con la información de la web y los botones de acción. Si quieres concretar la dirección o las condiciones de garantía, edita `RESPUESTAS_FAQ` al inicio de `js/chatbot.js`.
+8. Si algo falla, revisa **Edge Functions → google-calendar → Logs** y pulsa **Reintentar sync** en el panel.
 
 ---
 

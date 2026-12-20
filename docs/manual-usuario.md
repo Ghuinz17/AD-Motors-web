@@ -77,15 +77,34 @@ Solo se pueden solicitar visitas de vehículos disponibles. Además, el teléfon
 
 ---
 
-## Cómo reservar una cita con el chatbot
+## Cómo usar el asistente: dudas y reserva de citas
 
-En la página de inicio y en el detalle de cada vehículo verás un botón flotante **Asistente de AD Motor´s** en la esquina inferior derecha. El asistente te guía paso a paso:
+En la página de inicio y en el detalle de cada vehículo verás un botón flotante **Asistente de AD Motor´s** en la esquina inferior derecha. El asistente no usa inteligencia artificial externa: responde con la información de la web y con la disponibilidad real de la agenda.
 
-1. Pulsa **Asistente de AD Motor´s**. Si no has iniciado sesión, el asistente te mostrará un botón **Iniciar sesión**. Solo las cuentas con sesión iniciada pueden reservar.
+### Escribir una duda
+
+En la parte inferior del chat tienes siempre un cuadro de texto con el texto **«Escribe tu duda o pregunta...»**. Puedes escribir tus dudas con tus propias palabras, sin necesidad de iniciar sesión. Por ejemplo:
+
+- «¿Dónde están los coches?»
+- «¿Tienen garantía?»
+- «¿Cuál es el horario de las citas?»
+- «¿Cuánto cuesta?» o «¿El precio incluye IVA?»
+- «¿Financiáis?» o «¿Puedo pagar con tarjeta?»
+- «¿Aceptáis mi coche a cambio?»
+- «¿Qué coches tenéis?»
+- «¿Cómo cancelo o cambio mi cita?» o «¿Dónde veo mis solicitudes?»
+
+El asistente reconoce palabras clave (sin distinguir mayúsculas ni tildes) y responde con la información disponible. Debajo de algunas respuestas aparecen botones para **Reservar visita**, **Ver catálogo**, abrir **Soporte y ayuda** o ir a **Mis solicitudes**. Si no tiene el dato (por ejemplo, la dirección exacta o las condiciones concretas de la garantía), te lo indica y te ofrece **Soporte y ayuda** para que te responda el equipo de AD Motor´s.
+
+### Reservar una visita
+
+El asistente te guía paso a paso para reservar una cita:
+
+1. Pulsa **Asistente de AD Motor´s**. Si no has iniciado sesión, el asistente te mostrará un botón **Iniciar sesión**. Solo las cuentas con sesión iniciada pueden reservar; para escribir dudas no hace falta iniciar sesión.
 2. Si abres el chat desde el detalle de un vehículo, el asistente te propondrá reservar la visita para ese coche. Desde la página de inicio podrás elegir el vehículo entre los disponibles.
 3. Indica las fechas en las que puedes (**Desde** y, si quieres, **Hasta**) y tu franja horaria (**Desde las** y **Hasta las**) y pulsa **Buscar huecos disponibles**.
 4. El asistente consulta la agenda y te muestra los días con huecos que caben completos dentro de tu disponibilidad. Pulsa un día para ver sus horas (si solo hay un día con huecos, te mostrará directamente las horas) y elige la que prefieras.
-5. Revisa tu nombre y teléfono (puedes cambiarlos). El teléfono debe tener 9 dígitos.
+5. Revisa tu nombre y teléfono (puedes cambiarlos). El teléfono debe tener 9 dígitos. Cuando el asistente te pida el nombre o el teléfono, escribe tu respuesta en el mismo cuadro de texto.
 6. Comprueba el resumen y pulsa **Confirmar cita**.
 
 La cita dura **60 minutos** y queda **confirmada automáticamente**; la franja se bloquea en la agenda de AD Motor´s y se envía una copia al calendario de la empresa (visible en el iPhone en el calendario «Citas AD Motor´s»). El horario de citas está siempre entre las 09:00 y las 21:00; no se pueden reservar horas de noche. Las citas pueden empezar cada 30 minutos (por ejemplo, a las 12:00 o a las 12:30) y ocupan siempre una hora completa (la última cita empieza a las 20:00 y termina a las 21:00).
