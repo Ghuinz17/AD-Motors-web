@@ -60,9 +60,15 @@
         <span id="citasConfigEstado" class="admin-section-count">—</span>
       </div>
 
-      <div class="admin-citas-grid">
-        <form id="formHorarioCitas" class="admin-citas-card" novalidate>
-          <h3 class="admin-citas-subtitle"><i class="fa-regular fa-calendar-check"></i> Disponibilidad semanal</h3>
+      <div class="admin-citas-card">
+        <h3 class="admin-citas-subtitle"><i class="fa-regular fa-calendar-days"></i> Calendario de disponibilidad</h3>
+        <p class="admin-citas-help">
+          Configura aquí el horario semanal y bloquea días completos o franjas concretas (por ejemplo, un lunes por la mañana).
+          Los cambios afectan al chatbot y a la confirmación de solicitudes.
+        </p>
+
+        <form id="formHorarioCitas" class="admin-citas-semanal" novalidate>
+          <h4 class="admin-citas-block-title"><i class="fa-regular fa-calendar-check"></i> Horario semanal</h4>
           <p class="admin-citas-help">
             Las citas del chatbot se ofrecen únicamente en los días y franjas configurados.
             El horario nunca puede salir de <strong>09:00–21:00</strong>.
@@ -117,11 +123,10 @@
           </button>
         </form>
 
-        <div class="admin-citas-card">
-          <h3 class="admin-citas-subtitle"><i class="fa-regular fa-calendar-days"></i> Calendario de disponibilidad</h3>
+        <div class="admin-citas-bloqueos">
+          <h4 class="admin-citas-block-title"><i class="fa-solid fa-ban"></i> Días y franjas bloqueadas</h4>
           <p class="admin-citas-help">
-            Pulsa un día para bloquearlo completo o solo una franja horaria (por ejemplo, un lunes por la mañana).
-            Los bloqueos afectan al chatbot y a la confirmación de solicitudes.
+            Pulsa un día del calendario para bloquearlo completo o solo una franja horaria (por ejemplo, un lunes por la mañana).
           </p>
 
           <div id="calAviso" class="admin-cal-aviso hidden"></div>

@@ -475,7 +475,7 @@ Guarda el webhook. La función solo procesa filas con `tipo = 'visita'` y `googl
 3. En **Administración → Solicitudes de visita** debe figurar el estado **Google Calendar OK**; el evento debe aparecer en el calendario compartido y, por tanto, en el iPhone.
 4. Cancela esa cita de prueba desde el panel y verifica que desaparece de Google Calendar.
 5. Prueba una solicitud del formulario actual: al pulsarla como administrador (**Confirmar**), debe crearse el evento.
-6. En **Administración → Horario de citas**, bloquea una franja en un día laborable y comprueba que el chatbot y el formulario ya no permiten reservarla; desbloquéala después.
+6. En **Administración → Horario de citas**, dentro de **Calendario de disponibilidad**, bloquea una franja en un día laborable y comprueba que el chatbot y el formulario ya no permiten reservarla; desbloquéala después.
 7. Si algo falla, revisa **Edge Functions → google-calendar → Logs** y pulsa **Reintentar sync** en el panel.
 
 ---

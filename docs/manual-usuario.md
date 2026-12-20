@@ -149,9 +149,13 @@ Cada solicitud muestra su estado (**Pendiente**, **Confirmada** o **Cancelada**)
 
 ### Horario de citas
 
-- Marca los días de la semana en los que se pueden reservar citas.
-- Define la **apertura** y el **cierre** (siempre dentro de **09:00–21:00**), la **duración** de cada cita, las **citas por franja** (1 = una sola cita por hora) y la **antelación máxima** en días.
-- En **Calendario de disponibilidad** verás el mes en curso. Pulsa un día para:
+Todo el horario se gestiona desde la tarjeta **Calendario de disponibilidad**:
+
+- En **Horario semanal** (parte superior):
+  - Marca los días de la semana en los que se pueden reservar citas.
+  - Define la **apertura** y el **cierre** (siempre dentro de **09:00–21:00**), la **duración** de cada cita, las **citas por franja** (1 = una sola cita por hora) y la **antelación máxima** en días.
+  - Pulsa **Guardar horario** para aplicar los cambios.
+- En el **calendario mensual** (parte inferior) verás el mes en curso. Pulsa un día para:
   - **Bloquear todo el día** (por ejemplo, un festivo o vacaciones) con un motivo opcional.
   - **Bloquear una franja horaria** (por ejemplo, un lunes de 09:00 a 14:00) indicando desde, hasta y un motivo opcional.
   Los días bloqueados completos se marcan en rojo y los días con franjas bloqueadas en naranja. Pulsa el día para consultar o quitar sus bloqueos. Los bloqueos afectan al chatbot y a la confirmación de solicitudes.
