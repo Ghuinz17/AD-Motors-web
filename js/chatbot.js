@@ -363,8 +363,9 @@
     if (error) throw error;
     if (!data) throw new Error("La agenda de citas no está configurada");
     state.cfg = data;
+    const intervalo = Number(data.intervalo_min) || 30;
     setFoot(
-      `Citas de ${data.hora_apertura} a ${data.hora_cierre} · ${data.duracion_min} min`,
+      `Citas de ${data.hora_apertura} a ${data.hora_cierre} · cada ${intervalo} min`,
     );
   }
 
@@ -511,6 +512,7 @@
     const apertura = horaCorta(cfg.hora_apertura || "09:00");
     const cierre = horaCorta(cfg.hora_cierre || "21:00");
     const duracion = Number(cfg.duracion_min) || 60;
+    const intervalo = Math.max(5, Number(cfg.intervalo_min) || 30);
     const aperturaMin = timeToMinutes(apertura);
     const cierreMin = timeToMinutes(cierre);
     const ultimaMin = Number.isFinite(aperturaMin) && Number.isFinite(cierreMin)
@@ -549,7 +551,7 @@
     fechaInput.max = maxFechaCita();
     horaInput.min = apertura;
     horaInput.max = ultimaHora;
-    horaInput.step = "60";
+    horaInput.step = String(intervalo * 60);
 
     if (fecha && fecha >= fechaInput.min && fecha <= fechaInput.max) {
       fechaInput.value = fecha;

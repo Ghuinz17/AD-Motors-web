@@ -76,23 +76,10 @@
 .admin-sync-error { background:rgba(239,68,68,.14); color:var(--danger) }
 .admin-sync-error-text { font-size:.74rem; color:var(--danger); max-width:560px; overflow-wrap:anywhere; line-height:1.35 }
 
-/* --- Horario de citas --- */
+/* --- Tarjeta de disponibilidad --- */
 .admin-citas-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--r); padding:1.1rem; box-shadow:var(--shadow) }
-.admin-citas-subtitle { font-size:.98rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:.5rem; margin-bottom:.35rem }
-.admin-citas-subtitle i { color:var(--primary) }
-.admin-citas-block-title { font-size:.86rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:.45rem; margin-bottom:.35rem }
-.admin-citas-block-title i { color:var(--primary) }
-.admin-citas-semanal { padding-bottom:1.1rem; margin-bottom:1.1rem; border-bottom:1px solid var(--border) }
 .admin-citas-help { font-size:.78rem; color:var(--text2); margin-bottom:.85rem; line-height:1.45 }
 .admin-citas-help strong { color:var(--text) }
-.admin-citas-dias { display:flex; flex-wrap:wrap; gap:.45rem; margin-bottom:1rem }
-.admin-dia { display:inline-flex; align-items:center; gap:.4rem; padding:.45rem .7rem; background:var(--bg3); border:1px solid var(--border); border-radius:999px; font-size:.8rem; font-weight:700; color:var(--text); cursor:pointer; user-select:none; transition:var(--t) }
-.admin-dia:hover { border-color:var(--primary) }
-.admin-dia input { accent-color:var(--primary); width:15px; height:15px; cursor:pointer }
-.admin-dia:has(input:checked) { border-color:var(--primary); background:var(--primary-lt); color:var(--primary) }
-.admin-citas-campos { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 .9rem }
-.admin-citas-campos .form-group { margin-bottom:.85rem }
-.admin-citas-campos .form-input { padding-top:.65rem; padding-bottom:.65rem }
 .admin-opcional { color:var(--text3); font-weight:400; text-transform:none; letter-spacing:0 }
 .admin-bloqueos-list { display:flex; flex-direction:column; gap:.5rem }
 .admin-bloqueo-item { display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.55rem .7rem; background:var(--bg); border:1px solid var(--border); border-radius:var(--r-sm); flex-wrap:wrap }
@@ -145,7 +132,6 @@
   .admin-thumb { width:100%; height:150px }
   .admin-actions { width:100% }
   .admin-visita-actions { width:100% }
-  .admin-citas-campos { grid-template-columns:1fr }
   .admin-cal-semana, .admin-cal-grid { gap:.22rem }
   .admin-cal-day { min-height:48px; font-size:.78rem; padding:.25rem .1rem; border-radius:8px }
   .admin-cal-empty { min-height:48px }

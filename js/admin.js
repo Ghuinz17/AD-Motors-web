@@ -747,7 +747,7 @@ function programarRecargaVisitas() {
   }, 2500);
 }
 
-// ─── Horario de citas y calendario de disponibilidad ───────────────────────
+// ─── Calendario de disponibilidad de citas ─────────────────────────────────
 function timeToMinutes(value) {
   const [h, m] = String(value || '').split(':').map(Number);
   if (!Number.isFinite(h) || !Number.isFinite(m)) return NaN;
@@ -771,86 +771,13 @@ async function cargarConfiguracionCitas() {
 
   const dias = (data.dias_semana || []).map(Number);
   diasCitasSemana = dias.length ? dias : [1, 2, 3, 4, 5];
-  document.querySelectorAll('input[name="citasDia"]').forEach(cb => {
-    cb.checked = dias.includes(Number(cb.value));
-  });
 
-  const setVal = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.value = val;
-  };
-  setVal('citasApertura', String(data.hora_apertura || '09:00').slice(0, 5));
-  setVal('citasCierre', String(data.hora_cierre || '21:00').slice(0, 5));
-  setVal('citasDuracion', data.duracion_min ?? 60);
-  setVal('citasCapacidad', data.capacidad ?? 1);
-  setVal('citasAnticipacion', data.dias_anticipacion ?? 30);
+  const apertura = String(data.hora_apertura || '09:00').slice(0, 5);
+  const cierre = String(data.hora_cierre || '21:00').slice(0, 5);
+  const intervalo = Number(data.intervalo_min) || 30;
+  if (estado) estado.textContent = `${apertura}–${cierre} · cada ${intervalo} min`;
 
-  if (estado) estado.textContent = 'Guardado';
   await cargarBloqueosCalendario();
-}
-
-async function guardarConfiguracionCitas(event) {
-  event.preventDefault();
-  const errEl = document.getElementById('citasConfigError');
-  if (errEl) errEl.textContent = '';
-
-  const dias = [...document.querySelectorAll('input[name="citasDia"]:checked')]
-    .map(cb => Number(cb.value));
-  const apertura = document.getElementById('citasApertura')?.value || '';
-  const cierre = document.getElementById('citasCierre')?.value || '';
-  const duracion = Number(document.getElementById('citasDuracion')?.value);
-  const capacidad = Number(document.getElementById('citasCapacidad')?.value);
-  const anticipacion = Number(document.getElementById('citasAnticipacion')?.value);
-
-  const fallo = (msg) => {
-    if (errEl) errEl.textContent = msg;
-    return;
-  };
-
-  if (!dias.length) return fallo('Selecciona al menos un día de la semana.');
-  if (!apertura || !cierre) return fallo('Indica la hora de apertura y de cierre.');
-  const minApertura = timeToMinutes(apertura);
-  const minCierre = timeToMinutes(cierre);
-  if (!Number.isFinite(minApertura) || !Number.isFinite(minCierre)) {
-    return fallo('Las horas de apertura y cierre no son válidas.');
-  }
-  if (minApertura < 9 * 60) return fallo('La apertura no puede ser antes de las 09:00.');
-  if (minCierre > 21 * 60) return fallo('El cierre no puede ser después de las 21:00.');
-  if (minApertura >= minCierre) return fallo('El cierre debe ser posterior a la apertura.');
-  if (!Number.isInteger(duracion) || duracion < 15 || duracion > 240) {
-    return fallo('La duración debe estar entre 15 y 240 minutos.');
-  }
-  if (minCierre - minApertura < duracion) {
-    return fallo('La duración de la cita no cabe entre la apertura y el cierre.');
-  }
-  if (!Number.isInteger(capacidad) || capacidad < 1 || capacidad > 10) {
-    return fallo('Las citas por franja deben estar entre 1 y 10.');
-  }
-  if (!Number.isInteger(anticipacion) || anticipacion < 1 || anticipacion > 365) {
-    return fallo('La antelación debe estar entre 1 y 365 días.');
-  }
-
-  const btn = document.getElementById('btnGuardarHorario');
-  setLoading(btn, true);
-  try {
-    const { error } = await db.rpc('guardar_configuracion_citas', {
-      p_dias_semana: dias,
-      p_hora_apertura: apertura,
-      p_hora_cierre: cierre,
-      p_duracion_min: duracion,
-      p_capacidad: capacidad,
-      p_dias_anticipacion: anticipacion,
-    });
-    if (error) throw error;
-    showToast('Horario de citas guardado', 'success');
-    await cargarConfiguracionCitas();
-  } catch (err) {
-    const msg = err?.message || 'No se pudo guardar el horario de citas';
-    if (errEl) errEl.textContent = msg;
-    showToast(msg, 'error');
-  } finally {
-    if (btn) setLoading(btn, false);
-  }
 }
 
 // ─── Calendario de disponibilidad: días y franjas bloqueadas ───────────────
@@ -1252,7 +1179,6 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('formVehiculo')?.addEventListener('submit', guardarVehiculo);
   document.getElementById('vImagenes')?.addEventListener('change', onSeleccionImagenes);
   document.getElementById('btnConfirmarEliminar')?.addEventListener('click', confirmarEliminar);
-  document.getElementById('formHorarioCitas')?.addEventListener('submit', guardarConfiguracionCitas);
   document.getElementById('calPrev')?.addEventListener('click', () => cambiarMesCalendario(-1));
   document.getElementById('calNext')?.addEventListener('click', () => cambiarMesCalendario(1));
   document.getElementById('calHoy')?.addEventListener('click', irAHoyCalendario);

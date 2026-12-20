@@ -29,10 +29,14 @@ create table if not exists public.configuracion_citas (
   hora_apertura      time not null default '09:00',
   hora_cierre        time not null default '21:00',
   duracion_min       integer not null default 60,
+  intervalo_min      integer not null default 30,
   capacidad          integer not null default 1,
   dias_anticipacion  integer not null default 30,
   actualizado_en     timestamptz not null default now()
 );
+
+alter table public.configuracion_citas
+  add column if not exists intervalo_min integer not null default 30;
 
 insert into public.configuracion_citas (id)
 values (1)
@@ -47,6 +51,7 @@ alter table public.configuracion_citas
     and hora_cierre <= time '21:00'
     and hora_apertura < hora_cierre
     and duracion_min between 15 and 240
+    and intervalo_min between 5 and 240
     and capacidad between 1 and 10
     and dias_anticipacion between 1 and 365
     and extract(epoch from (hora_cierre - hora_apertura)) >= duracion_min * 60
@@ -179,9 +184,9 @@ begin
   where id = 1;
 
   if found then
-    -- Bloqueo por franja para que dos peticiones simultáneas no superen la capacidad.
+    -- Bloqueo por día para que citas solapadas no superen la capacidad.
     perform pg_advisory_xact_lock(
-      hashtext('cita:' || new.fecha_visita::text || ':' || to_char(new.hora_visita, 'HH24:MI'))
+      hashtext('citas:' || new.fecha_visita::text)
     );
 
     select count(*) into v_ocupadas
@@ -189,7 +194,11 @@ begin
     where s.tipo = 'visita'
       and s.estado in ('PENDIENTE', 'CONFIRMADA')
       and s.fecha_visita = new.fecha_visita
-      and s.hora_visita = new.hora_visita
+      and s.hora_visita::interval < new.hora_visita::interval
+          + make_interval(mins => coalesce(new.duracion_min, v_cfg.duracion_min, 60))
+      and s.hora_visita::interval
+          + make_interval(mins => coalesce(s.duracion_min, v_cfg.duracion_min, 60))
+          > new.hora_visita::interval
       and (new.id is null or s.id <> new.id);
 
     if v_ocupadas >= v_cfg.capacidad then
@@ -223,6 +232,7 @@ as $$
     'hora_apertura',     to_char(hora_apertura, 'HH24:MI'),
     'hora_cierre',       to_char(hora_cierre, 'HH24:MI'),
     'duracion_min',      duracion_min,
+    'intervalo_min',     intervalo_min,
     'dias_anticipacion', dias_anticipacion
   )
   from public.configuracion_citas
@@ -276,7 +286,7 @@ begin
     from generate_series(
       timestamp '2000-01-01' + v_cfg.hora_apertura,
       timestamp '2000-01-01' + v_cfg.hora_cierre - make_interval(mins => v_cfg.duracion_min),
-      make_interval(mins => v_cfg.duracion_min)
+      make_interval(mins => coalesce(v_cfg.intervalo_min, 30))
     ) gs
     where not public.hora_bloqueada_cita(p_fecha, gs::time, v_cfg.duracion_min)
   )
@@ -287,7 +297,8 @@ begin
     on r.tipo = 'visita'
    and r.estado in ('PENDIENTE', 'CONFIRMADA')
    and r.fecha_visita = p_fecha
-   and r.hora_visita = s.h
+   and r.hora_visita::interval < s.h::interval + make_interval(mins => v_cfg.duracion_min)
+   and r.hora_visita::interval + make_interval(mins => coalesce(r.duracion_min, v_cfg.duracion_min)) > s.h::interval
   group by s.h
   having count(r.id) < v_cfg.capacidad
   order by s.h;
@@ -422,7 +433,7 @@ begin
     raise exception 'La hora está fuera del horario de citas.';
   end if;
 
-  if (extract(epoch from (p_hora - v_cfg.hora_apertura))::integer % (v_cfg.duracion_min * 60)) <> 0 then
+  if (extract(epoch from (p_hora - v_cfg.hora_apertura))::integer % (coalesce(v_cfg.intervalo_min, 30) * 60)) <> 0 then
     raise exception 'Selecciona una de las horas disponibles.';
   end if;
 
@@ -479,9 +490,9 @@ begin
     raise exception 'Introduce un teléfono de contacto de 9 dígitos.';
   end if;
 
-  -- Bloqueo por franja: evita dobles reservas simultáneas.
+  -- Bloqueo por día: evita dobles reservas simultáneas en franjas solapadas.
   perform pg_advisory_xact_lock(
-    hashtext('cita:' || p_fecha::text || ':' || to_char(p_hora, 'HH24:MI'))
+    hashtext('citas:' || p_fecha::text)
   );
 
   select count(*) into v_ocupadas
@@ -489,7 +500,8 @@ begin
   where s.tipo = 'visita'
     and s.estado in ('PENDIENTE', 'CONFIRMADA')
     and s.fecha_visita = p_fecha
-    and s.hora_visita = p_hora;
+    and s.hora_visita::interval < v_hora_fin::interval
+    and s.hora_visita::interval + make_interval(mins => coalesce(s.duracion_min, v_cfg.duracion_min)) > p_hora::interval;
 
   if v_ocupadas >= v_cfg.capacidad then
     raise exception 'Esa hora se acaba de ocupar. Elige otra franja.';

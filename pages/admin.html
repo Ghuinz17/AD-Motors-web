@@ -53,105 +53,41 @@
       <div id="visitasList" class="admin-visitas"></div>
     </div>
 
-    <!-- Horario y disponibilidad de citas -->
+    <!-- Calendario de disponibilidad de citas -->
     <div class="admin-section">
       <div class="admin-section-head">
-        <h2 class="admin-section-title"><i class="fa-regular fa-clock"></i> Horario de citas</h2>
+        <h2 class="admin-section-title"><i class="fa-regular fa-calendar-days"></i> Calendario de disponibilidad</h2>
         <span id="citasConfigEstado" class="admin-section-count">—</span>
       </div>
 
       <div class="admin-citas-card">
-        <h3 class="admin-citas-subtitle"><i class="fa-regular fa-calendar-days"></i> Calendario de disponibilidad</h3>
         <p class="admin-citas-help">
-          Configura aquí el horario semanal y bloquea días completos o franjas concretas (por ejemplo, un lunes por la mañana).
-          Los cambios afectan al chatbot y a la confirmación de solicitudes.
+          Pulsa un día del calendario para bloquearlo completo o solo una franja horaria (por ejemplo, el 21 de diciembre de 09:00 a 12:00).
+          Los bloqueos afectan al chatbot y a la confirmación de solicitudes.
         </p>
 
-        <form id="formHorarioCitas" class="admin-citas-semanal" novalidate>
-          <h4 class="admin-citas-block-title"><i class="fa-regular fa-calendar-check"></i> Horario semanal</h4>
-          <p class="admin-citas-help">
-            Las citas del chatbot se ofrecen únicamente en los días y franjas configurados.
-            El horario nunca puede salir de <strong>09:00–21:00</strong>.
-          </p>
+        <div id="calAviso" class="admin-cal-aviso hidden"></div>
 
-          <div class="admin-citas-dias" id="citasDias" role="group" aria-label="Días de la semana con citas">
-            <label class="admin-dia"><input type="checkbox" name="citasDia" value="1"> Lunes</label>
-            <label class="admin-dia"><input type="checkbox" name="citasDia" value="2"> Martes</label>
-            <label class="admin-dia"><input type="checkbox" name="citasDia" value="3"> Miércoles</label>
-            <label class="admin-dia"><input type="checkbox" name="citasDia" value="4"> Jueves</label>
-            <label class="admin-dia"><input type="checkbox" name="citasDia" value="5"> Viernes</label>
-            <label class="admin-dia"><input type="checkbox" name="citasDia" value="6"> Sábado</label>
-            <label class="admin-dia"><input type="checkbox" name="citasDia" value="7"> Domingo</label>
-          </div>
-
-          <div class="admin-citas-campos">
-            <div class="form-group">
-              <label class="form-label" for="citasApertura">Apertura</label>
-              <input type="time" id="citasApertura" class="form-input no-icon" min="09:00" max="20:45" step="900">
-              <div class="form-hint">Mínimo 09:00</div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="citasCierre">Cierre</label>
-              <input type="time" id="citasCierre" class="form-input no-icon" min="09:15" max="21:00" step="900">
-              <div class="form-hint">Máximo 21:00</div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="citasDuracion">Duración de cada cita</label>
-              <div class="input-wrap">
-                <input type="number" id="citasDuracion" class="form-input no-icon" min="15" max="240" step="15" value="60" style="padding-right:3.2rem">
-                <span class="input-suffix" style="pointer-events:none">min</span>
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="citasCapacidad">Citas por franja</label>
-              <input type="number" id="citasCapacidad" class="form-input no-icon" min="1" max="10" step="1" value="1">
-              <div class="form-hint">1 = una sola cita por hora</div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="citasAnticipacion">Antelación máxima</label>
-              <div class="input-wrap">
-                <input type="number" id="citasAnticipacion" class="form-input no-icon" min="1" max="365" step="1" value="30" style="padding-right:3.2rem">
-                <span class="input-suffix" style="pointer-events:none">días</span>
-              </div>
-              <div class="form-hint">Hasta cuántos días vista se puede reservar</div>
+        <div class="admin-cal">
+          <div class="admin-cal-head">
+            <button type="button" id="calPrev" class="btn btn-secondary btn-sm" aria-label="Mes anterior" title="Mes anterior"><i class="fa-solid fa-chevron-left"></i></button>
+            <strong id="calMes" class="admin-cal-mes">—</strong>
+            <div class="admin-cal-head-actions">
+              <button type="button" id="calHoy" class="btn btn-secondary btn-sm">Hoy</button>
+              <button type="button" id="calNext" class="btn btn-secondary btn-sm" aria-label="Mes siguiente" title="Mes siguiente"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
           </div>
-
-          <div class="form-error" id="citasConfigError"></div>
-          <button type="submit" id="btnGuardarHorario" class="btn btn-primary">
-            <i class="fa-solid fa-floppy-disk"></i> Guardar horario
-          </button>
-        </form>
-
-        <div class="admin-citas-bloqueos">
-          <h4 class="admin-citas-block-title"><i class="fa-solid fa-ban"></i> Días y franjas bloqueadas</h4>
-          <p class="admin-citas-help">
-            Pulsa un día del calendario para bloquearlo completo o solo una franja horaria (por ejemplo, un lunes por la mañana).
-          </p>
-
-          <div id="calAviso" class="admin-cal-aviso hidden"></div>
-
-          <div class="admin-cal">
-            <div class="admin-cal-head">
-              <button type="button" id="calPrev" class="btn btn-secondary btn-sm" aria-label="Mes anterior" title="Mes anterior"><i class="fa-solid fa-chevron-left"></i></button>
-              <strong id="calMes" class="admin-cal-mes">—</strong>
-              <div class="admin-cal-head-actions">
-                <button type="button" id="calHoy" class="btn btn-secondary btn-sm">Hoy</button>
-                <button type="button" id="calNext" class="btn btn-secondary btn-sm" aria-label="Mes siguiente" title="Mes siguiente"><i class="fa-solid fa-chevron-right"></i></button>
-              </div>
-            </div>
-            <div class="admin-cal-semana" aria-hidden="true">
-              <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
-            </div>
-            <div id="calGrid" class="admin-cal-grid"></div>
-            <div class="admin-cal-leyenda">
-              <span><i class="admin-cal-dot dia"></i> Día bloqueado</span>
-              <span><i class="admin-cal-dot franja"></i> Franja bloqueada</span>
-            </div>
+          <div class="admin-cal-semana" aria-hidden="true">
+            <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
           </div>
-
-          <div id="calDetalle" class="admin-cal-detalle hidden"></div>
+          <div id="calGrid" class="admin-cal-grid"></div>
+          <div class="admin-cal-leyenda">
+            <span><i class="admin-cal-dot dia"></i> Día bloqueado</span>
+            <span><i class="admin-cal-dot franja"></i> Franja bloqueada</span>
+          </div>
         </div>
+
+        <div id="calDetalle" class="admin-cal-detalle hidden"></div>
       </div>
     </div>
 

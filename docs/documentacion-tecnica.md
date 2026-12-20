@@ -75,7 +75,7 @@ La función Edge también actualiza en `solicitudes_revision` el ID del evento (
 ┌─────────────────────────────────────────────────────────────────────┐
 │  configuracion_citas (fila única, id = 1)                           │
 │  dias_semana | hora_apertura | hora_cierre | duracion_min           │
-│  capacidad | dias_anticipacion | actualizado_en                     │
+│  intervalo_min | capacidad | dias_anticipacion | actualizado_en     │
 └─────────────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -166,7 +166,7 @@ web/
 │   ├── forgotPassword.js        # Recuperación de contraseña
 │   ├── detalle.js               # Detalle y solicitudes de visita
 │   ├── perfil.js                # Perfil, solicitudes y configuración
-│   ├── admin.js                 # Vehículos, solicitudes y horario de citas
+│   ├── admin.js                 # Vehículos, solicitudes y calendario de citas
 │   ├── chatbot.js               # Chatbot de reserva de visitas
 │   └── soporte.js               # Formulario de soporte
 ├── pages/
@@ -265,12 +265,12 @@ ADMotors/
 | **CREATE** | El cliente puede usar el formulario actual de visita (queda en estado `PENDIENTE`) o el chatbot flotante de `index.html` y `pages/detalle.html` (solo con sesión iniciada). El chatbot llama a la RPC `crear_cita_chatbot()`, que valida horario, día, bloqueos, capacidad y vehículo, y guarda la cita directamente como `CONFIRMADA` con `google_sync_estado = 'PENDIENTE'`. |
 | **READ** | El administrador ve todas las solicitudes en el panel web y en la app móvil. El usuario ve sus citas en **Mis solicitudes** con su estado (`PENDIENTE`, `CONFIRMADA`, `CANCELADA`). |
 | **UPDATE** | El administrador puede confirmar solicitudes pendientes (RPC `confirmar_solicitud_visita`), cancelar citas (RPC `cancelar_cita`) y reintentar la sincronización (RPC `reintentar_sincronizacion_cita`) desde **Administración → Solicitudes de visita**. Al confirmar o cancelar se marca la fila como pendiente de sincronizar con Google Calendar. |
-| **Configuración** | Desde **Administración → Horario de citas**, dentro de la tarjeta **Calendario de disponibilidad**, se configuran arriba los días de la semana, apertura, cierre, duración, capacidad por franja y antelación máxima, y debajo el calendario mensual para bloquear días completos o franjas horarias. Las RPC `guardar_configuracion_citas()`, `bloquear_dia_cita()`, `desbloquear_dia_cita()`, `obtener_bloqueos_citas()`, `bloquear_franja_cita()` y `desbloquear_franja_cita()` validan permisos de administrador y límites. |
+| **Configuración** | Desde **Administración → Calendario de disponibilidad** se bloquean días completos o franjas horarias por fecha (por ejemplo, el 21 de diciembre de 09:00 a 12:00). El horario base es lunes a viernes de 09:00 a 21:00, con huecos cada 30 minutos y citas de 60 minutos (última cita a las 20:00). Las RPC `guardar_configuracion_citas()`, `bloquear_dia_cita()`, `desbloquear_dia_cita()`, `obtener_bloqueos_citas()`, `bloquear_franja_cita()` y `desbloquear_franja_cita()` validan permisos de administrador y límites. |
 
 #### Chatbot de citas y Google Calendar
 
 - **Widget:** `js/chatbot.js` y `css/chatbot.css` montan un botón flotante **Asistente de AD Motor´s** y un panel de conversación por botones. No usa IA externa. Flujo: iniciar sesión → elegir vehículo → fecha y hora con los mismos selectores del formulario de visita → nombre y teléfono (9 dígitos) → resumen → confirmar.
-- **Disponibilidad:** `obtener_info_citas()`, `obtener_dias_disponibles()` y `obtener_horas_disponibles()` calculan en Supabase los huecos reales según la configuración, los días bloqueados, las franjas bloqueadas y las citas `PENDIENTE`/`CONFIRMADA`. Si la hora elegida en el chatbot está ocupada o fuera de horario, el asistente propone la hora libre más cercana de ese mismo día; si el día no tiene huecos, sugiere otro día. El horario siempre queda dentro de `09:00–21:00`; el bloqueo nocturno, las franjas bloqueadas y la capacidad se refuerzan en el trigger `validar_cita_visita()` y en las RPCs, no solo en el navegador.
+- **Disponibilidad:** `obtener_info_citas()`, `obtener_dias_disponibles()` y `obtener_horas_disponibles()` calculan en Supabase los huecos reales cada 30 minutos según la configuración, los días bloqueados, las franjas bloqueadas y las citas `PENDIENTE`/`CONFIRMADA` (contando solapamientos, no solo horas exactas). Si la hora elegida en el chatbot está ocupada, bloqueada o fuera de horario, el asistente propone la hora libre más cercana de ese mismo día; si el día no tiene huecos, sugiere otro día. El horario siempre queda dentro de `09:00–21:00`; el bloqueo nocturno, las franjas bloqueadas y la capacidad se refuerzan en el trigger `validar_cita_visita()` y en las RPCs, no solo en el navegador.
 - **Sincronización:** un Database Webhook sobre `public.solicitudes_revision` (eventos `INSERT` y `UPDATE`) invoca la Edge Function `google-calendar` con la cabecera `x-calendar-secret`. La función reclama la fila de forma atómica (`PENDIENTE → SINCRONIZANDO`), usa la cuenta de servicio para autenticarse contra Google Calendar API y crea, actualiza o borra el evento. Al terminar guarda `google_event_id` y `google_sync_estado` (`SINCRONIZADA` o `ERROR` con `google_sync_error`).
 - **Credenciales:** `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_CALENDAR_ID` y `CALENDAR_WEBHOOK_SECRET` son secrets de Supabase Edge Functions. El JSON de la cuenta de servicio nunca se guarda en el repositorio ni en Storage (`.gitignore` excluye esos archivos).
 - **Reintentos:** si Google Calendar falla, la cita permanece guardada. El panel muestra el error y el botón **Reintentar sync**, que vuelve a poner la fila en `PENDIENTE` y relanza el webhook.
