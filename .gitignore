@@ -1,0 +1,12 @@
+# Credenciales y archivos locales que nunca deben subirse al repositorio
+ad-motors-citas-*.json
+*service-account*.json
+informacioncalendario.txt
+.env
+.env.*
+supabase/.temp/
+supabase/.branches/
+
+# Sistema
+.DS_Store
+Thumbs.db

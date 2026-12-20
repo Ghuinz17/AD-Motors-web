@@ -77,11 +77,29 @@ Solo se pueden solicitar visitas de vehículos disponibles. Además, el teléfon
 
 ---
 
+## Cómo reservar una cita con el chatbot
+
+En la página de inicio y en el detalle de cada vehículo verás un botón flotante **Reservar cita** en la esquina inferior derecha. El asistente te guía paso a paso:
+
+1. Pulsa **Reservar cita**. Si no has iniciado sesión, el asistente te mostrará un botón **Iniciar sesión**. Solo las cuentas con sesión iniciada pueden reservar.
+2. Si abres el chat desde el detalle de un vehículo, el asistente te propondrá reservar la visita para ese coche. Desde la página de inicio podrás elegir el vehículo entre los disponibles.
+3. Elige el día entre los que tienen huecos libres y, después, la hora disponible.
+4. Revisa tu nombre y teléfono (puedes cambiarlos). El teléfono debe tener 9 dígitos.
+5. Comprueba el resumen y pulsa **Confirmar cita**.
+
+La cita queda **confirmada automáticamente**, la franja se bloquea en la agenda de AD Motor´s y se envía una copia al calendario de la empresa (visible en el iPhone en el calendario «Citas AD Motor´s»). El horario de citas está siempre entre las 09:00 y las 21:00; no se pueden reservar horas de noche.
+
+Si en algún momento no aparecen horas para un día, elige otro día: puede que esté completo, bloqueado o fuera del horario configurado. Puedes cerrar el chat con la **X**, reiniciarlo con el botón de reinicio o volver a abrirlo cuando quieras.
+
+El formulario **Solicitar visita** sigue disponible: esas solicitudes quedan como **Pendientes** hasta que AD Motor´s las confirma. Al confirmarlas, también se añaden automáticamente a Google Calendar.
+
+---
+
 ## Cómo ver tus solicitudes de visita
 
 1. Desde el menú desplegable accede a tu perfil.
 2. Haz clic en la pestaña **Solicitudes**.
-3. Verás tus solicitudes de visita pendientes y pasadas.
+3. Verás tus solicitudes de visita y citas con su estado: **Pendiente**, **Confirmada**, **Completada** o **Cancelada**.
 4. Solo aparecen las solicitudes con fecha igual o posterior a hoy.
 
 ---
@@ -113,6 +131,28 @@ Solo se pueden solicitar visitas de vehículos disponibles. Además, el teléfon
 4. Pulsa **Guardar** para aplicar el nuevo orden.
 
 Las imágenes nuevas que añadas se colocan en la posición donde las dejes antes de guardar.
+
+---
+
+## Gestionar citas y horario (modo administrador)
+
+En **Administración** encontrarás dos secciones nuevas:
+
+### Solicitudes de visita
+
+Cada solicitud muestra su estado (**Pendiente**, **Confirmada** o **Cancelada**) y el estado de sincronización con Google Calendar:
+
+- **Confirmar** una solicitud pendiente la pasa a **Confirmada** y crea el evento en Google Calendar.
+- **Cancelar** una cita o solicitud la marca como **Cancelada** y borra el evento de Google Calendar si existía.
+- **Reintentar sync** vuelve a intentar la sincronización cuando Google Calendar ha fallado. La cita se conserva siempre; el error aparece indicado en la solicitud.
+
+### Horario de citas
+
+- Marca los días de la semana en los que se pueden reservar citas.
+- Define la **apertura** y el **cierre** (siempre dentro de **09:00–21:00**), la **duración** de cada cita, las **citas por franja** (1 = una sola cita por hora) y la **antelación máxima** en días.
+- En **Días bloqueados** puedes añadir una fecha (por ejemplo, un festivo o vacaciones) con un motivo opcional. Ese día dejará de ofrecer horas en el chatbot. Puedes desbloquearlo cuando quieras.
+
+Los cambios de horario no modifican citas ya confirmadas: solo afectan a las nuevas reservas y a cómo se interpretan las solicitudes pendientes al confirmarlas.
 
 ---
 

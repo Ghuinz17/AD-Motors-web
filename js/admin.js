@@ -30,6 +30,9 @@ let imgABorrar    = [];   // [{ id, imagen }] existentes que se borrarán al gua
 let imgDragIndex  = null; // índice de la miniatura que se está arrastrando
 let eliminarId    = null; // id pendiente de confirmar eliminación
 let visitas       = [];   // solicitudes de visita cargadas desde la BD
+let diasBloqueados = [];  // días cerrados en la agenda de citas
+let citasPollTimer = null;
+let citasPollCount = 0;
 let arrastrandoId = null; // fila que se está arrastrando
 
 // ─── Acceso: solo usuarios presentes en la tabla administradores ────────────
@@ -48,6 +51,7 @@ async function comprobarAdmin() {
     document.getElementById('adminContent').classList.remove('hidden');
     await cargarVehiculos();
     await cargarVisitas();
+    await cargarConfiguracionCitas();
   } catch (_) {
     denegar('No se pudo comprobar el acceso');
   }
@@ -559,27 +563,56 @@ async function confirmarEliminar() {
   }
 }
 
-// ─── Solicitudes de visita: contacto con el cliente ─────────────────────────
+// ─── Solicitudes de visita: contacto, confirmación y sincronización ─────────
 async function cargarVisitas() {
-  const campos = 'id,marca_modelo,nombre_asistente,telefono,fecha_visita,hora_visita,estado,fecha_creacion';
-  let { data, error } = await db
-    .from('solicitudes_revision')
-    .select(`${campos},usuario(email,nombre)`)
-    .eq('tipo', 'visita')
-    .order('fecha_creacion', { ascending: false });
+  const camposBase = 'id,marca_modelo,marca,modelo,nombre_asistente,telefono,fecha_visita,hora_visita,estado,fecha_creacion';
+  const camposSync = `${camposBase},duracion_min,google_event_id,google_sync_estado,google_sync_error,google_sync_at`;
 
-  // Si la BD no tiene relación declarada con usuario, reintentamos sin el join
-  if (error) {
+  // Compatibilidad mientras no se haya ejecutado la migración SQL de citas.
+  const intentos = [
+    `${camposSync},usuario(email,nombre)`,
+    camposSync,
+    `${camposBase},usuario(email,nombre)`,
+    camposBase,
+  ];
+
+  let data = null;
+  let error = null;
+  for (const campos of intentos) {
     ({ data, error } = await db
       .from('solicitudes_revision')
       .select(campos)
       .eq('tipo', 'visita')
       .order('fecha_creacion', { ascending: false }));
+    if (!error) break;
   }
 
   if (error) { showToast('No se pudieron cargar las solicitudes de visita', 'error'); return; }
   visitas = data || [];
   renderVisitas();
+}
+
+function estadoCitaBadge(estado) {
+  const map = {
+    PENDIENTE:  { cls: 'badge-warning', label: 'Pendiente' },
+    CONFIRMADA: { cls: 'badge-success', label: 'Confirmada' },
+    COMPLETADA: { cls: 'badge-success', label: 'Completada' },
+    CANCELADA:  { cls: 'badge-danger',  label: 'Cancelada' },
+  };
+  const item = map[estado] || { cls: 'badge-neutral', label: estado || '—' };
+  return `<span class="badge ${item.cls}">${esc(item.label)}</span>`;
+}
+
+function syncCitaBadge(estado) {
+  const map = {
+    PENDIENTE:     { cls: 'admin-sync-pendiente', icon: 'fa-clock', label: 'Sync pendiente' },
+    SINCRONIZANDO: { cls: 'admin-sync-pendiente', icon: 'fa-arrows-rotate', label: 'Sincronizando…' },
+    SINCRONIZADA:  { cls: 'admin-sync-ok',        icon: 'fa-calendar-check', label: 'Google Calendar OK' },
+    ERROR:         { cls: 'admin-sync-error',     icon: 'fa-triangle-exclamation', label: 'Error de sync' },
+  };
+  const item = map[estado];
+  if (!item) return '';
+  return `<span class="admin-sync ${item.cls}"><i class="fa-solid ${item.icon}"></i> ${item.label}</span>`;
 }
 
 function renderVisitas() {
@@ -605,6 +638,34 @@ function renderVisitas() {
     const hora     = (s.hora_visita || '').slice(0, 5) || '—';
     const usr      = Array.isArray(s.usuario) ? s.usuario[0] : s.usuario;
     const email    = usr?.email || '';
+    const estado   = String(s.estado || 'PENDIENTE').toUpperCase();
+    const duracion = Number(s.duracion_min) ? ` · ${Number(s.duracion_min)} min` : '';
+    const sync     = s.google_sync_estado && s.google_sync_estado !== 'NO_APLICA'
+      ? syncCitaBadge(s.google_sync_estado)
+      : '';
+    const syncError = s.google_sync_estado === 'ERROR' && s.google_sync_error
+      ? `<div class="admin-sync-error-text"><i class="fa-solid fa-triangle-exclamation"></i> ${esc(s.google_sync_error)}</div>`
+      : '';
+
+    const id = safeId(s.id);
+    const syncBloqueado = s.google_sync_estado === 'SINCRONIZANDO' &&
+      s.google_sync_at &&
+      (Date.now() - new Date(s.google_sync_at).getTime()) < 120000;
+    let accionesCita = '';
+    if (estado === 'PENDIENTE') {
+      accionesCita = `
+        <button type="button" class="btn btn-success btn-sm" onclick="accionCita('${id}','confirmar',this)"><i class="fa-solid fa-check"></i> Confirmar</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="accionCita('${id}','cancelar',this)"><i class="fa-solid fa-xmark"></i> Cancelar</button>`;
+    } else if (estado === 'CONFIRMADA') {
+      const reintentar = ['PENDIENTE', 'ERROR'].includes(s.google_sync_estado) ||
+        (s.google_sync_estado === 'SINCRONIZANDO' && !syncBloqueado);
+      accionesCita = `
+        ${reintentar ? `<button type="button" class="btn btn-secondary btn-sm" onclick="accionCita('${id}','reintentar',this)"><i class="fa-solid fa-rotate-right"></i> Reintentar sync</button>` : ''}
+        <button type="button" class="btn btn-danger btn-sm" onclick="accionCita('${id}','cancelar',this)"><i class="fa-solid fa-ban"></i> Cancelar cita</button>`;
+    } else if (estado === 'CANCELADA' && s.google_sync_estado === 'ERROR') {
+      accionesCita = `
+        <button type="button" class="btn btn-secondary btn-sm" onclick="accionCita('${id}','reintentar',this)"><i class="fa-solid fa-rotate-right"></i> Reintentar sync</button>`;
+    }
 
     const llamar = tel
       ? `<a class="btn btn-secondary btn-sm" href="tel:${tel}"><i class="fa-solid fa-phone"></i> Llamar</a>`
@@ -625,14 +686,252 @@ function renderVisitas() {
       <div class="admin-visita">
         <div class="admin-visita-info">
           <div class="admin-visita-name"><i class="fa-regular fa-user"></i> ${nombre}</div>
+          <div class="admin-visita-head">${estadoCitaBadge(estado)} ${sync}</div>
           <div class="admin-visita-meta"><i class="fa-solid fa-car"></i> ${vehiculo}</div>
-          <div class="admin-visita-meta"><i class="fa-regular fa-calendar"></i> ${fecha} · ${hora}</div>
+          <div class="admin-visita-meta"><i class="fa-regular fa-calendar"></i> ${fecha} · ${hora}${duracion}</div>
           ${tel ? `<div class="admin-visita-meta"><i class="fa-solid fa-phone"></i> ${esc(tel)}</div>` : ''}
           ${email ? `<div class="admin-visita-meta"><i class="fa-regular fa-envelope"></i> ${esc(email)}</div>` : ''}
+          ${syncError}
         </div>
-        <div class="admin-visita-actions">${llamar}${whats}${correo}</div>
+        <div class="admin-visita-actions">${accionesCita}${llamar}${whats}${correo}</div>
       </div>`;
   }).join('');
+}
+
+async function accionCita(id, accion, btn) {
+  const cita = visitas.find(v => v.id === id);
+  const etiqueta = cita?.nombre_asistente || 'esta solicitud';
+
+  if (accion === 'confirmar' && !window.confirm(`¿Confirmar la solicitud de ${etiqueta}? Se añadirá a Google Calendar.`)) return;
+  if (accion === 'cancelar' && !window.confirm(`¿Cancelar la cita de ${etiqueta}? Si ya estaba en Google Calendar, se eliminará de allí también.`)) return;
+
+  const rpc = accion === 'confirmar'
+    ? 'confirmar_solicitud_visita'
+    : accion === 'cancelar'
+      ? 'cancelar_cita'
+      : 'reintentar_sincronizacion_cita';
+  const okMsg = accion === 'confirmar'
+    ? 'Solicitud confirmada. Sincronizando con Google Calendar…'
+    : accion === 'cancelar'
+      ? 'Cita cancelada. Actualizando Google Calendar…'
+      : 'Reintento de sincronización programado.';
+
+  if (btn) setLoading(btn, true);
+  try {
+    const { error } = await db.rpc(rpc, { p_id: id });
+    if (error) throw error;
+    showToast(okMsg, 'success');
+    citasPollCount = 0;
+    await cargarVisitas();
+    programarRecargaVisitas();
+  } catch (err) {
+    showToast(err?.message || 'No se pudo completar la acción', 'error');
+  } finally {
+    if (btn && document.body.contains(btn)) setLoading(btn, false);
+  }
+}
+
+// Refresca la lista mientras el webhook está sincronizando con Google.
+function programarRecargaVisitas() {
+  if (citasPollCount >= 6) return;
+  clearTimeout(citasPollTimer);
+  citasPollTimer = setTimeout(async () => {
+    citasPollCount++;
+    await cargarVisitas();
+    const hayPendientes = visitas.some(v =>
+      v.google_sync_estado === 'PENDIENTE' || v.google_sync_estado === 'SINCRONIZANDO');
+    if (hayPendientes) programarRecargaVisitas();
+  }, 2500);
+}
+
+// ─── Horario de citas y días bloqueados ─────────────────────────────────────
+function timeToMinutes(value) {
+  const [h, m] = String(value || '').split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return NaN;
+  return h * 60 + m;
+}
+
+async function cargarConfiguracionCitas() {
+  const estado = document.getElementById('citasConfigEstado');
+  const { data, error } = await db
+    .from('configuracion_citas')
+    .select('*')
+    .eq('id', 1)
+    .single();
+
+  if (error || !data) {
+    if (estado) estado.textContent = 'Sin configurar';
+    console.warn('Configuración de citas no disponible:', error);
+    await cargarDiasBloqueados();
+    return;
+  }
+
+  const dias = (data.dias_semana || []).map(Number);
+  document.querySelectorAll('input[name="citasDia"]').forEach(cb => {
+    cb.checked = dias.includes(Number(cb.value));
+  });
+
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  };
+  setVal('citasApertura', String(data.hora_apertura || '09:00').slice(0, 5));
+  setVal('citasCierre', String(data.hora_cierre || '21:00').slice(0, 5));
+  setVal('citasDuracion', data.duracion_min ?? 60);
+  setVal('citasCapacidad', data.capacidad ?? 1);
+  setVal('citasAnticipacion', data.dias_anticipacion ?? 30);
+
+  if (estado) estado.textContent = 'Guardado';
+  await cargarDiasBloqueados();
+}
+
+async function guardarConfiguracionCitas(event) {
+  event.preventDefault();
+  const errEl = document.getElementById('citasConfigError');
+  if (errEl) errEl.textContent = '';
+
+  const dias = [...document.querySelectorAll('input[name="citasDia"]:checked')]
+    .map(cb => Number(cb.value));
+  const apertura = document.getElementById('citasApertura')?.value || '';
+  const cierre = document.getElementById('citasCierre')?.value || '';
+  const duracion = Number(document.getElementById('citasDuracion')?.value);
+  const capacidad = Number(document.getElementById('citasCapacidad')?.value);
+  const anticipacion = Number(document.getElementById('citasAnticipacion')?.value);
+
+  const fallo = (msg) => {
+    if (errEl) errEl.textContent = msg;
+    return;
+  };
+
+  if (!dias.length) return fallo('Selecciona al menos un día de la semana.');
+  if (!apertura || !cierre) return fallo('Indica la hora de apertura y de cierre.');
+  const minApertura = timeToMinutes(apertura);
+  const minCierre = timeToMinutes(cierre);
+  if (!Number.isFinite(minApertura) || !Number.isFinite(minCierre)) {
+    return fallo('Las horas de apertura y cierre no son válidas.');
+  }
+  if (minApertura < 9 * 60) return fallo('La apertura no puede ser antes de las 09:00.');
+  if (minCierre > 21 * 60) return fallo('El cierre no puede ser después de las 21:00.');
+  if (minApertura >= minCierre) return fallo('El cierre debe ser posterior a la apertura.');
+  if (!Number.isInteger(duracion) || duracion < 15 || duracion > 240) {
+    return fallo('La duración debe estar entre 15 y 240 minutos.');
+  }
+  if (minCierre - minApertura < duracion) {
+    return fallo('La duración de la cita no cabe entre la apertura y el cierre.');
+  }
+  if (!Number.isInteger(capacidad) || capacidad < 1 || capacidad > 10) {
+    return fallo('Las citas por franja deben estar entre 1 y 10.');
+  }
+  if (!Number.isInteger(anticipacion) || anticipacion < 1 || anticipacion > 365) {
+    return fallo('La antelación debe estar entre 1 y 365 días.');
+  }
+
+  const btn = document.getElementById('btnGuardarHorario');
+  setLoading(btn, true);
+  try {
+    const { error } = await db.rpc('guardar_configuracion_citas', {
+      p_dias_semana: dias,
+      p_hora_apertura: apertura,
+      p_hora_cierre: cierre,
+      p_duracion_min: duracion,
+      p_capacidad: capacidad,
+      p_dias_anticipacion: anticipacion,
+    });
+    if (error) throw error;
+    showToast('Horario de citas guardado', 'success');
+    await cargarConfiguracionCitas();
+  } catch (err) {
+    const msg = err?.message || 'No se pudo guardar el horario de citas';
+    if (errEl) errEl.textContent = msg;
+    showToast(msg, 'error');
+  } finally {
+    if (btn) setLoading(btn, false);
+  }
+}
+
+async function cargarDiasBloqueados() {
+  const cont = document.getElementById('diasBloqueadosList');
+  if (!cont) return;
+  const { data, error } = await db
+    .from('dias_bloqueados_citas')
+    .select('fecha,motivo')
+    .order('fecha', { ascending: true });
+
+  if (error) {
+    cont.innerHTML = '<div class="admin-bloqueo-vacio">Ejecuta el SQL de citas para activar los días bloqueados.</div>';
+    return;
+  }
+  diasBloqueados = data || [];
+  renderDiasBloqueados();
+}
+
+function renderDiasBloqueados() {
+  const cont = document.getElementById('diasBloqueadosList');
+  if (!cont) return;
+  if (!diasBloqueados.length) {
+    cont.innerHTML = '<div class="admin-bloqueo-vacio">No hay días bloqueados.</div>';
+    return;
+  }
+  cont.innerHTML = diasBloqueados.map(d => {
+    const fecha = String(d.fecha || '').slice(0, 10);
+    const texto = fecha
+      ? new Date(fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      : '—';
+    const motivo = d.motivo ? `<span class="admin-bloqueo-motivo">${esc(d.motivo)}</span>` : '';
+    const id = safeId(fecha);
+    return `
+      <div class="admin-bloqueo-item">
+        <div class="admin-bloqueo-info">
+          <span class="admin-bloqueo-fecha">${esc(texto)}</span>
+          ${motivo}
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="desbloquearDiaCita('${id}')">
+          <i class="fa-solid fa-lock-open"></i> Desbloquear
+        </button>
+      </div>`;
+  }).join('');
+}
+
+async function bloquearDiaCita(event) {
+  event.preventDefault();
+  const fechaEl = document.getElementById('bloqueoFecha');
+  const motivoEl = document.getElementById('bloqueoMotivo');
+  const btn = document.getElementById('btnBloquearDia');
+  const fecha = fechaEl?.value || '';
+
+  if (!fecha) { showToast('Selecciona una fecha para bloquear', 'error'); return; }
+  const hoy = new Date();
+  const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+  if (fecha < hoyStr) { showToast('No puedes bloquear una fecha pasada', 'error'); return; }
+
+  setLoading(btn, true);
+  try {
+    const { error } = await db.rpc('bloquear_dia_cita', {
+      p_fecha: fecha,
+      p_motivo: motivoEl?.value.trim() || null,
+    });
+    if (error) throw error;
+    showToast('Día bloqueado en la agenda', 'success');
+    if (fechaEl) fechaEl.value = '';
+    if (motivoEl) motivoEl.value = '';
+    await cargarDiasBloqueados();
+  } catch (err) {
+    showToast(err?.message || 'No se pudo bloquear el día', 'error');
+  } finally {
+    if (btn) setLoading(btn, false);
+  }
+}
+
+async function desbloquearDiaCita(fecha) {
+  if (!fecha) return;
+  try {
+    const { error } = await db.rpc('desbloquear_dia_cita', { p_fecha: fecha });
+    if (error) throw error;
+    showToast('Día desbloqueado', 'success');
+    await cargarDiasBloqueados();
+  } catch (err) {
+    showToast(err?.message || 'No se pudo desbloquear el día', 'error');
+  }
 }
 
 // ─── Arranque ───────────────────────────────────────────────────────────────
@@ -642,6 +941,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('formVehiculo')?.addEventListener('submit', guardarVehiculo);
   document.getElementById('vImagenes')?.addEventListener('change', onSeleccionImagenes);
   document.getElementById('btnConfirmarEliminar')?.addEventListener('click', confirmarEliminar);
+  document.getElementById('formHorarioCitas')?.addEventListener('submit', guardarConfiguracionCitas);
+  document.getElementById('formBloquearDia')?.addEventListener('submit', bloquearDiaCita);
 
   // Solo dígitos en año, kilometraje y precio
   [['vAno', /[^0-9]/g], ['vKm', /[^0-9]/g], ['vPotencia', /[^0-9]/g], ['vPrecio', /[^0-9.,]/g]].forEach(([id, re]) => {

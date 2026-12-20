@@ -6,8 +6,9 @@ AD Motor's es una plataforma de dos capas:
 
 - **Frontend web** — aplicación estática (HTML, CSS, JavaScript vanilla) servida desde Vercel. No existe servidor propio: toda la lógica se ejecuta en el navegador del cliente y se comunica directamente con el backend mediante su SDK de JavaScript.
 - **App móvil de administración** — aplicación Android desarrollada con React Native y Expo. Comparte el mismo backend.
-- **Backend** — el servicio de base de datos actúa como backend completo: base de datos PostgreSQL, sistema de autenticación por OTP, almacenamiento de imágenes (Storage) y canal de eventos en tiempo real (Realtime).
-- **Email** — dos cuentas de correo gestionan el envío de correos transaccionales desde el navegador sin servidor propio.
+- **Backend** — el servicio de base de datos actúa como backend completo: base de datos PostgreSQL, sistema de autenticación por OTP, almacenamiento de imágenes (Storage), canal de eventos en tiempo real (Realtime), funciones Edge (Deno/TypeScript) y Database Webhooks.
+- **Email** — dos cuentas de correo gestionan el envío de correos transaccionales desde el navegador sin servidor propio. Supabase Auth envía los correos de cuenta y EmailJS las visitas y el soporte.
+- **Citas y Google Calendar** — el chatbot de la web consulta la disponibilidad real en Supabase y guarda las citas confirmadas en `solicitudes_revision`. Un Database Webhook invoca la función Edge `google-calendar`, que crea, actualiza o borra el evento en el calendario compartido mediante una cuenta de servicio. Google Calendar recibe copias: la disponibilidad se decide siempre en Supabase.
 
 ```
 ┌─────────────────────┐     ┌──────────────────────┐
@@ -37,6 +38,14 @@ AD Motor's es una plataforma de dos capas:
 └─────────────────────┘
 ```
 
+Flujo del chatbot de citas:
+
+```
+Widget web → RPCs Supabase → solicitudes_revision → Database Webhook → Edge Function google-calendar → Google Calendar
+```
+
+La función Edge también actualiza en `solicitudes_revision` el ID del evento (`google_event_id`) y el estado de sincronización (`PENDIENTE`, `SINCRONIZANDO`, `SINCRONIZADA`, `ERROR`, `NO_APLICA`). Si Google falla, la cita se mantiene y el administrador puede reintentar desde el panel.
+
 ---
 
 ## 2. Diagrama de la base de datos
@@ -57,8 +66,21 @@ AD Motor's es una plataforma de dos capas:
 ┌─────────────────────────────────────────────────────────────────────┐
 │  solicitudes_revision                                               │
 │  id (uuid, PK) | id_vehiculo (FK) | id_usuario (FK)                 │
-│  nombre_asistente | telefono | fecha_visita | hora_visita           │
-│  estado | tipo (visita) | marca_modelo                             │
+│  marca | modelo | marca_modelo | nombre_asistente | telefono        │
+│  fecha_visita | hora_visita | duracion_min | estado | tipo (visita) │
+│  google_event_id | google_sync_estado | google_sync_error           │
+│  google_sync_at | fecha_creacion                                    │
+└─────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────┐
+│  configuracion_citas (fila única, id = 1)                           │
+│  dias_semana | hora_apertura | hora_cierre | duracion_min           │
+│  capacidad | dias_anticipacion | actualizado_en                     │
+└─────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────┐
+│  dias_bloqueados_citas                                              │
+│  fecha (PK) | motivo | creado_en                                    │
 └─────────────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -90,6 +112,8 @@ Todas las tablas tienen **Row Level Security (RLS)** activado. Los usuarios solo
 | Autenticación | Auth (OTP) | — |
 | Base de datos | PostgreSQL | 15 |
 | Almacenamiento | Storage | — |
+| Funciones Edge | Supabase Edge Functions (Deno / TypeScript) | — |
+| Calendario | Google Calendar API (cuenta de servicio) | v3 |
 | Email | Servicio de correo | 3.x |
 | Iconos | Font Awesome | 6.5 |
 | Tipografía | Google Fonts (Barlow) | — |
@@ -125,20 +149,26 @@ web/
 │   ├── index.css                # Catálogo y tarjetas de vehículos
 │   ├── auth.css                 # Formularios de autenticación
 │   ├── detalle.css              # Página de detalle de vehículo
-│   └── perfil.css               # Perfil de usuario
+│   ├── perfil.css               # Perfil de usuario
+│   ├── admin.css                # Panel de administración
+│   └── chatbot.css              # Widget flotante del chatbot de citas
 ├── js/
 │   ├── config.js                # Configuración del backend y del correo
 │   ├── ui.js                    # Utilidades UI compartidas
 │   ├── main.js                  # Catálogo, filtros y búsqueda
 │   ├── auth.js                  # Login, registro y OTP
+│   ├── forgotPassword.js        # Recuperación de contraseña
 │   ├── detalle.js               # Detalle y solicitudes de visita
 │   ├── perfil.js                # Perfil, solicitudes y configuración
+│   ├── admin.js                 # Vehículos, solicitudes y horario de citas
+│   ├── chatbot.js               # Chatbot de reserva de citas
 │   └── soporte.js               # Formulario de soporte
 ├── pages/
 │   ├── auth.html
 │   ├── forgotPassword.html
 │   ├── detalle.html
 │   ├── perfil.html
+│   ├── admin.html
 │   ├── resetPassword.html
 │   └── terminos.html
 └── email-templates/
@@ -156,7 +186,11 @@ web/
 ```
 supabase/
 ├── fix-cuenta.sql              # RPC de perfil, policies y sincronización de email
-└── cambio-correo-seguro.sql    # Cambio de correo con confirmación en el correo actual
+├── cambio-correo-seguro.sql    # Cambio de correo con confirmación en el correo actual
+├── chatbot-citas.sql           # Configuración, RPCs, trigger y campos de Google Calendar
+└── functions/
+    └── google-calendar/
+        └── index.ts            # Función Edge: crear/actualizar/borrar eventos
 ```
 
 ### App móvil
@@ -222,9 +256,18 @@ ADMotors/
 
 | Operación | Descripción |
 |---|---|
-| **CREATE** | El cliente rellena el formulario de visita. Se inserta en `solicitudes_revision` con `tipo = 'visita'`. |
-| **READ** | El administrador ve todas las solicitudes en la app móvil con filtros por estado. |
-| **UPDATE** | El administrador acepta o rechaza cada solicitud cambiando el campo `estado`. |
+| **CREATE** | El cliente puede usar el formulario actual de visita (queda en estado `PENDIENTE`) o el chatbot flotante de `index.html` y `pages/detalle.html` (solo con sesión iniciada). El chatbot llama a la RPC `crear_cita_chatbot()`, que valida horario, día, bloqueos, capacidad y vehículo, y guarda la cita directamente como `CONFIRMADA` con `google_sync_estado = 'PENDIENTE'`. |
+| **READ** | El administrador ve todas las solicitudes en el panel web y en la app móvil. El usuario ve sus citas en **Mis solicitudes** con su estado (`PENDIENTE`, `CONFIRMADA`, `CANCELADA`). |
+| **UPDATE** | El administrador puede confirmar solicitudes pendientes (RPC `confirmar_solicitud_visita`), cancelar citas (RPC `cancelar_cita`) y reintentar la sincronización (RPC `reintentar_sincronizacion_cita`) desde **Administración → Solicitudes de visita**. Al confirmar o cancelar se marca la fila como pendiente de sincronizar con Google Calendar. |
+| **Configuración** | Desde **Administración → Horario de citas** se configuran días de la semana, apertura, cierre, duración, capacidad por franja y antelación máxima, además de los días bloqueados. Las RPC `guardar_configuracion_citas()`, `bloquear_dia_cita()` y `desbloquear_dia_cita()` validan permisos de administrador y límites. |
+
+#### Chatbot de citas y Google Calendar
+
+- **Widget:** `js/chatbot.js` y `css/chatbot.css` montan un botón flotante **Reservar cita** y un panel de conversación por botones. No usa IA externa. Flujo: iniciar sesión → elegir vehículo → fecha → hora → nombre y teléfono (9 dígitos) → resumen → confirmar.
+- **Disponibilidad:** `obtener_info_citas()`, `obtener_dias_disponibles()` y `obtener_horas_disponibles()` calculan en Supabase los huecos reales según la configuración, los días bloqueados y las citas `PENDIENTE`/`CONFIRMADA`. El horario siempre queda dentro de `09:00–21:00`; el bloqueo nocturno se refuerza en el trigger `validar_cita_visita()` y en las RPCs, no solo en el navegador.
+- **Sincronización:** un Database Webhook sobre `public.solicitudes_revision` (eventos `INSERT` y `UPDATE`) invoca la Edge Function `google-calendar` con la cabecera `x-calendar-secret`. La función reclama la fila de forma atómica (`PENDIENTE → SINCRONIZANDO`), usa la cuenta de servicio para autenticarse contra Google Calendar API y crea, actualiza o borra el evento. Al terminar guarda `google_event_id` y `google_sync_estado` (`SINCRONIZADA` o `ERROR` con `google_sync_error`).
+- **Credenciales:** `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_CALENDAR_ID` y `CALENDAR_WEBHOOK_SECRET` son secrets de Supabase Edge Functions. El JSON de la cuenta de servicio nunca se guarda en el repositorio ni en Storage (`.gitignore` excluye esos archivos).
+- **Reintentos:** si Google Calendar falla, la cita permanece guardada. El panel muestra el error y el botón **Reintentar sync**, que vuelve a poner la fila en `PENDIENTE` y relanza el webhook.
 
 ---
 
@@ -262,3 +305,11 @@ Las capturas de pantalla del funcionamiento real de la aplicación se encuentran
 3. Generar APK de prueba: `eas build --platform android --profile preview`
 4. Generar AAB para Play Store: `eas build --platform android --profile production`
 5. Descargar el APK desde el panel de [expo.dev](https://expo.dev) e instalarlo en el dispositivo.
+
+### Edge Function y webhook — Supabase
+
+1. Ejecutar `supabase/chatbot-citas.sql` en **SQL Editor**.
+2. Configurar los secrets `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_CALENDAR_ID` y `CALENDAR_WEBHOOK_SECRET` en **Edge Functions → Secrets**.
+3. Desplegar `supabase/functions/google-calendar/index.ts` como función `google-calendar` sin verificación JWT (`npx supabase functions deploy google-calendar --no-verify-jwt --project-ref TU_PROJECT_REF`).
+4. Crear el Database Webhook en **Integrations → Webhooks** sobre `solicitudes_revision` (`INSERT` y `UPDATE`) con la cabecera `x-calendar-secret`.
+5. El detalle paso a paso y la comprobación en producción están en `docs/manual-instalacion.md`, sección 2.8.

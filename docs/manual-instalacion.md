@@ -390,6 +390,91 @@ http://127.0.0.1:5500/pages/confirm.html**
 
 > **`Auth session missing!`:** este error aparece cuando se abre un enlace caducado, ya usado o en otro navegador. La página `confirm.html` lo explica y pide solicitar un enlace nuevo. No se debe a un fallo del SMTP.
 
+### 2.8 Chatbot de citas y Google Calendar
+
+El chatbot flotante de `index.html` y `pages/detalle.html` reserva citas guiadas por botones, sin IA externa. La disponibilidad real vive en Supabase; Google Calendar recibe una copia automática de cada cita confirmada.
+
+#### 1. Ejecutar el SQL de citas
+
+En **Supabase → SQL Editor**, ejecuta el archivo completo [`supabase/chatbot-citas.sql`](../supabase/chatbot-citas.sql). Es idempotente y:
+
+- añade a `solicitudes_revision` las columnas `duracion_min`, `google_event_id`, `google_sync_estado`, `google_sync_error` y `google_sync_at`;
+- crea `configuracion_citas` (una sola fila) y `dias_bloqueados_citas`, con RLS de solo lectura para administradores;
+- crea las RPC `obtener_info_citas()`, `obtener_horas_disponibles()`, `obtener_dias_disponibles()`, `crear_cita_chatbot()`, `guardar_configuracion_citas()`, `bloquear_dia_cita()`, `desbloquear_dia_cita()`, `confirmar_solicitud_visita()`, `cancelar_cita()` y `reintentar_sincronizacion_cita()`;
+- instala el trigger `validar_cita_visita()`, que valida en la propia base de datos el bloqueo nocturno **21:00–09:00** y la capacidad por franja, aunque la petición no venga del chatbot.
+
+Configuración inicial: lunes a viernes, `09:00–21:00`, citas de 60 minutos, capacidad 1 (última franja `20:00–21:00`) y 30 días de antelación máxima. Después se cambia desde el panel de administración.
+
+#### 2. Preparar Google Calendar
+
+1. En **Google Cloud Console**, habilita **Google Calendar API** en el proyecto.
+2. Crea una **cuenta de servicio** y descarga su clave en formato JSON.
+3. En Google Calendar, abre **Configuración y compartir** del calendario que uses como principal (por ejemplo, el calendario «Citas AD Motor´s» visible en el iPhone) y compártelo con el correo de la cuenta de servicio con permiso **Hacer cambios en eventos**.
+4. Copia el **ID del calendario** (Configuración del calendario → Integrar calendario → ID del calendario).
+
+> **Seguridad:** el JSON de la cuenta de servicio contiene una clave privada. No lo subas al repositorio, no lo publiques y no lo guardes en Supabase Storage. El archivo `.gitignore` ya excluye `ad-motors-citas-*.json`, `*service-account*.json` y `informacioncalendario.txt`. Si la clave se filtra, bórrala en Google Cloud y crea otra.
+
+#### 3. Crear los secrets en Supabase
+
+En **Supabase → Edge Functions → Secrets** (o **Project Settings → Edge Functions**) crea estos tres secrets de la función:
+
+| Secret | Valor |
+|---|---|
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Contenido completo del JSON de la cuenta de servicio |
+| `GOOGLE_CALENDAR_ID` | ID del calendario compartido |
+| `CALENDAR_WEBHOOK_SECRET` | Cadena larga y aleatoria inventada por ti (se usará en la cabecera del webhook) |
+
+También puedes crearlos con la CLI:
+
+```bash
+npx supabase secrets set \
+  GOOGLE_SERVICE_ACCOUNT_JSON="$(cat ruta/al/archivo.json)" \
+  GOOGLE_CALENDAR_ID="TU_CALENDAR_ID" \
+  CALENDAR_WEBHOOK_SECRET="TU_SECRETO_LARGO" \
+  --project-ref TU_PROJECT_REF
+```
+
+En PowerShell, pasa el JSON leído con `Get-Content -Raw` o cópialo desde el panel para evitar problemas de comillas.
+
+#### 4. Desplegar la función Edge
+
+El código está en [`supabase/functions/google-calendar/index.ts`](../supabase/functions/google-calendar/index.ts). Despliégalo con la CLI:
+
+```bash
+npx supabase functions deploy google-calendar --no-verify-jwt --project-ref TU_PROJECT_REF
+```
+
+O desde el panel: **Edge Functions → Deploy a new function**, nombre `google-calendar`, pega el contenido de `index.ts` y desactiva la verificación JWT de la función.
+
+> La función no usa la sesión de usuario: el webhook la autentica con la cabecera `x-calendar-secret`. Por eso se despliega sin verificación JWT; el secreto compartido se comprueba dentro de la función y las credenciales de Google solo existen como secrets.
+
+#### 5. Crear el Database Webhook
+
+En **Supabase → Integrations → Webhooks → Create a new webhook**:
+
+- **Nombre:** `google-calendar-citas`
+- **Tabla:** `public.solicitudes_revision`
+- **Eventos:** `Insert` y `Update`
+- **Tipo:** **Supabase Edge Functions** → función `google-calendar` (o **HTTP Request** a `https://TU_PROJECT_REF.supabase.co/functions/v1/google-calendar` con método `POST`)
+- **Cabeceras:**
+  - `Content-Type: application/json`
+  - `x-calendar-secret: TU_SECRETO_LARGO` (el mismo valor de `CALENDAR_WEBHOOK_SECRET`)
+
+Guarda el webhook. La función solo procesa filas con `tipo = 'visita'` y `google_sync_estado = 'PENDIENTE'`:
+
+- cita del chatbot o solicitud confirmada por el administrador → crea o actualiza el evento en Google Calendar;
+- cita cancelada → borra el evento;
+- fallo de Google → la cita se conserva y queda con `google_sync_estado = 'ERROR'` para reintentar desde el panel.
+
+#### 6. Comprobar en producción
+
+1. Inicia sesión con un usuario normal y pulsa **Reservar cita** en la web.
+2. Reserva un hueco futuro y comprueba que aparece en **Mis solicitudes** como **Confirmada**.
+3. En **Administración → Solicitudes de visita** debe figurar el estado **Google Calendar OK**; el evento debe aparecer en el calendario compartido y, por tanto, en el iPhone.
+4. Cancela esa cita de prueba desde el panel y verifica que desaparece de Google Calendar.
+5. Prueba una solicitud del formulario actual: al pulsarla como administrador (**Confirmar**), debe crearse el evento.
+6. Si algo falla, revisa **Edge Functions → google-calendar → Logs** y pulsa **Reintentar sync** en el panel.
+
 ---
 
 ## 3. Configurar EmailJS (visitas y soporte)

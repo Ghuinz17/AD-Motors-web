@@ -68,10 +68,47 @@
 .admin-visita-name { font-weight:800; color:var(--text); display:flex; align-items:center; gap:.5rem }
 .admin-visita-meta { font-size:.8rem; color:var(--text2); display:flex; align-items:center; gap:.5rem }
 .admin-visita-actions { display:flex; gap:.5rem; flex-wrap:wrap }
+.admin-visita-head { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap }
+.admin-visita-actions .btn { padding:.45rem .7rem; font-size:.78rem }
+.admin-sync { font-size:.74rem; font-weight:700; display:inline-flex; align-items:center; gap:.35rem; padding:.18rem .55rem; border-radius:999px }
+.admin-sync-pendiente { background:var(--bg3); color:var(--text2) }
+.admin-sync-ok { background:rgba(34,197,94,.14); color:#16a34a }
+.admin-sync-error { background:rgba(239,68,68,.14); color:var(--danger) }
+.admin-sync-error-text { font-size:.74rem; color:var(--danger); max-width:560px; overflow-wrap:anywhere; line-height:1.35 }
+
+/* --- Horario de citas --- */
+.admin-citas-grid { display:grid; grid-template-columns:1.15fr .85fr; gap:1rem; align-items:start }
+.admin-citas-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--r); padding:1.1rem; box-shadow:var(--shadow) }
+.admin-citas-subtitle { font-size:.98rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:.5rem; margin-bottom:.35rem }
+.admin-citas-subtitle i { color:var(--primary) }
+.admin-citas-help { font-size:.78rem; color:var(--text2); margin-bottom:.85rem; line-height:1.45 }
+.admin-citas-help strong { color:var(--text) }
+.admin-citas-dias { display:flex; flex-wrap:wrap; gap:.45rem; margin-bottom:1rem }
+.admin-dia { display:inline-flex; align-items:center; gap:.4rem; padding:.45rem .7rem; background:var(--bg3); border:1px solid var(--border); border-radius:999px; font-size:.8rem; font-weight:700; color:var(--text); cursor:pointer; user-select:none; transition:var(--t) }
+.admin-dia:hover { border-color:var(--primary) }
+.admin-dia input { accent-color:var(--primary); width:15px; height:15px; cursor:pointer }
+.admin-dia:has(input:checked) { border-color:var(--primary); background:var(--primary-lt); color:var(--primary) }
+.admin-citas-campos { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 .9rem }
+.admin-citas-campos .form-group { margin-bottom:.85rem }
+.admin-citas-campos .form-input { padding-top:.65rem; padding-bottom:.65rem }
+.admin-opcional { color:var(--text3); font-weight:400; text-transform:none; letter-spacing:0 }
+.admin-bloqueo-form { display:grid; grid-template-columns:1fr; gap:.1rem; margin-bottom:.85rem }
+.admin-bloqueo-form .form-group { margin-bottom:.75rem }
+.admin-bloqueos-list { display:flex; flex-direction:column; gap:.5rem }
+.admin-bloqueo-item { display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.55rem .7rem; background:var(--bg); border:1px solid var(--border); border-radius:var(--r-sm); flex-wrap:wrap }
+.admin-bloqueo-info { display:flex; flex-direction:column; gap:.1rem; font-size:.8rem; min-width:0 }
+.admin-bloqueo-fecha { font-weight:800; color:var(--text) }
+.admin-bloqueo-motivo { color:var(--text2); font-size:.75rem; overflow-wrap:anywhere }
+.admin-bloqueo-vacio { font-size:.8rem; color:var(--text2); padding:.5rem 0 }
+
+@media (max-width:780px) {
+  .admin-citas-grid { grid-template-columns:1fr }
+}
 
 @media (max-width:560px) {
   .admin-grid { grid-template-columns:1fr }
   .admin-thumb { width:100%; height:150px }
   .admin-actions { width:100% }
   .admin-visita-actions { width:100% }
+  .admin-citas-campos { grid-template-columns:1fr }
 }
