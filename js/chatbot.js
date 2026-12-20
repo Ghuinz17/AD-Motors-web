@@ -76,6 +76,42 @@
     }
   }
 
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function fechaISO(date) {
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  }
+
+  function sumarDias(date, dias) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + dias);
+  }
+
+  function hoyLocal() {
+    const ahora = new Date();
+    return new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  }
+
+  function minFechaCita() {
+    return fechaISO(sumarDias(hoyLocal(), 1));
+  }
+
+  function maxFechaCita() {
+    const dias = Number(state.cfg?.dias_anticipacion) || 30;
+    return fechaISO(sumarDias(hoyLocal(), dias));
+  }
+
+  function timeToMinutes(value) {
+    const [h, m] = String(value || "").split(":").map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return NaN;
+    return h * 60 + m;
+  }
+
+  function horaCorta(value) {
+    return String(value || "").slice(0, 5);
+  }
+
   function nombreVehiculo(v) {
     if (!v) return "Vehículo";
     return `${v.marca || ""} ${v.modelo || ""}`.trim() || "Vehículo";
@@ -467,71 +503,100 @@
   }
 
   /* ---------- Fecha y hora ---------- */
-  async function askFecha() {
-    const token = state.token;
+  function askFecha({ fecha = "", hora = "" } = {}) {
     clearReplies();
     hideInput();
-    showTyping();
 
-    try {
-      const { data, error } = await db.rpc("obtener_dias_disponibles", {
-        p_dias: 21,
-      });
-      if (token !== state.token) return;
-      hideTyping();
-      if (error) throw error;
+    const cfg = state.cfg || {};
+    const apertura = horaCorta(cfg.hora_apertura || "09:00");
+    const cierre = horaCorta(cfg.hora_cierre || "21:00");
+    const duracion = Number(cfg.duracion_min) || 60;
+    const aperturaMin = timeToMinutes(apertura);
+    const cierreMin = timeToMinutes(cierre);
+    const ultimaMin = Number.isFinite(aperturaMin) && Number.isFinite(cierreMin)
+      ? Math.max(cierreMin - duracion, aperturaMin)
+      : 20 * 60;
+    const ultimaHora = `${pad2(Math.floor(ultimaMin / 60))}:${pad2(ultimaMin % 60)}`;
 
-      if (!Array.isArray(data) || !data.length) {
-        addBot(
-          "No hay huecos disponibles en los próximos días. Prueba de nuevo más adelante o escríbenos desde Soporte.",
-          { variant: "error" },
-        );
-        clearReplies();
-        addReply(replyButton(
-          '<i class="fa-solid fa-rotate-right"></i> Volver a consultar',
-          () => askFecha(),
-          { primary: true },
-        ));
+    addBot("Elige la fecha y la hora que te vengan mejor:");
+
+    const form = document.createElement("form");
+    form.className = "chatbot-schedule";
+    form.noValidate = true;
+    form.innerHTML = `
+      <div class="chatbot-schedule-fields">
+        <label class="chatbot-field">
+          <span>Fecha</span>
+          <input type="date" name="fecha" class="chatbot-date" aria-label="Fecha de la visita" required>
+        </label>
+        <label class="chatbot-field">
+          <span>Hora</span>
+          <input type="time" name="hora" class="chatbot-time" aria-label="Hora de la visita" required>
+        </label>
+      </div>
+      <div class="chatbot-schedule-error" role="alert"></div>
+      <div class="chatbot-schedule-actions">
+        <button type="submit" class="chatbot-reply chatbot-reply-primary chatbot-schedule-submit">
+          <i class="fa-regular fa-calendar-check"></i> Comprobar disponibilidad
+        </button>
+      </div>`;
+
+    const fechaInput = form.querySelector('input[name="fecha"]');
+    const horaInput = form.querySelector('input[name="hora"]');
+    const errorEl = form.querySelector(".chatbot-schedule-error");
+
+    fechaInput.min = minFechaCita();
+    fechaInput.max = maxFechaCita();
+    horaInput.min = apertura;
+    horaInput.max = ultimaHora;
+    horaInput.step = "60";
+
+    if (fecha && fecha >= fechaInput.min && fecha <= fechaInput.max) {
+      fechaInput.value = fecha;
+    }
+    if (hora) horaInput.value = hora;
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (state.busy) return;
+
+      const fechaValor = fechaInput.value;
+      const horaValor = horaCorta(horaInput.value);
+      errorEl.textContent = "";
+
+      if (!fechaValor) {
+        errorEl.textContent = "Selecciona una fecha.";
+        fechaInput.focus();
+        return;
+      }
+      if (fechaValor < fechaInput.min) {
+        errorEl.textContent = "La cita debe ser a partir de mañana.";
+        fechaInput.focus();
+        return;
+      }
+      if (fechaValor > fechaInput.max) {
+        errorEl.textContent = "La fecha está demasiado lejos. Elige una más cercana.";
+        fechaInput.focus();
+        return;
+      }
+      if (!horaValor || !Number.isFinite(timeToMinutes(horaValor))) {
+        errorEl.textContent = "Selecciona una hora válida.";
+        horaInput.focus();
         return;
       }
 
-      addBot("Elige el día que te venga mejor:");
-      const grid = document.createElement("div");
-      grid.className = "chatbot-reply-grid chatbot-dates";
-      data.forEach((d) => {
-        const fecha = String(d.fecha).slice(0, 10);
-        const libres = Number(d.libres) || 0;
-        const btn = replyButton(
-          `<span class="chatbot-reply-main">${esc(fechaCorta(fecha))}</span>` +
-            `<span class="chatbot-reply-sub">${libres} ${libres === 1 ? "hueco" : "huecos"}</span>`,
-          () => elegirFecha(fecha),
-        );
-        grid.appendChild(btn);
-      });
-      els.replies.appendChild(grid);
-    } catch (err) {
-      if (token !== state.token) return;
-      hideTyping();
-      addBot("No se pudo consultar la disponibilidad.", { variant: "error" });
-      console.error("Chatbot citas:", err);
-      clearReplies();
-      addReply(replyButton(
-        '<i class="fa-solid fa-rotate-right"></i> Reintentar',
-        () => askFecha(),
-      ));
-    }
+      addUser(`${fechaLarga(fechaValor)} a las ${horaValor}`);
+      comprobarDisponibilidad(fechaValor, horaValor);
+    });
+
+    els.replies.appendChild(form);
+    scrollAbajo();
   }
 
-  function elegirFecha(fecha) {
-    state.fecha = fecha;
-    state.hora = null;
-    addUser(fechaLarga(fecha));
-    cargarHoras(fecha);
-  }
-
-  async function cargarHoras(fecha) {
+  async function comprobarDisponibilidad(fecha, hora) {
     const token = state.token;
     clearReplies();
+    hideInput();
     showTyping();
 
     try {
@@ -542,58 +607,133 @@
       hideTyping();
       if (error) throw error;
 
-      if (!Array.isArray(data) || !data.length) {
+      const libres = (Array.isArray(data) ? data : [])
+        .map((slot) => horaCorta(slot?.hora))
+        .filter(Boolean);
+
+      if (libres.includes(hora)) {
+        state.fecha = fecha;
+        state.hora = hora;
         addBot(
-          "Ya no quedan horas libres para ese día. Elige otro día, por favor.",
-          { variant: "error" },
+          `Perfecto, hay hueco el <strong>${esc(fechaLarga(fecha))}</strong> a las <strong>${esc(hora)}</strong>.`,
+          { raw: true },
         );
-        askFecha();
+        state.nombre = state.nombre || state.perfil.nombre || "";
+        state.telefono = state.telefono || state.perfil.telefono || "";
+        pedirDatos();
         return;
       }
 
+      if (!libres.length) {
+        addBot(
+          `No hay horas libres para el <strong>${esc(fechaLarga(fecha))}</strong>. Puede que ese día esté completo, bloqueado o fuera del horario de citas.`,
+          { raw: true, variant: "error" },
+        );
+        await ofrecerOtroDia(fecha, hora, token);
+        return;
+      }
+
+      const objetivo = timeToMinutes(hora);
+      let minDiff = Infinity;
+      let cercanas = [];
+
+      for (const libre of libres) {
+        const diff = Math.abs(timeToMinutes(libre) - objetivo);
+        if (diff < minDiff) {
+          minDiff = diff;
+          cercanas = [libre];
+        } else if (diff === minDiff) {
+          cercanas.push(libre);
+        }
+      }
+
+      cercanas.sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
+
+      const textoCercanas = cercanas.length === 1
+        ? `La hora más cercana libre es las <strong>${esc(cercanas[0])}</strong>.`
+        : `Las horas más cercanas libres son las <strong>${cercanas.map((h) => esc(h)).join("</strong> y las <strong>")}</strong>.`;
+
       addBot(
-        `Horas disponibles para el <strong>${esc(fechaLarga(fecha))}</strong>:`,
+        `Las <strong>${esc(hora)}</strong> no están disponibles el <strong>${esc(fechaLarga(fecha))}</strong>. ${textoCercanas}`,
         { raw: true },
       );
 
-      const grid = document.createElement("div");
-      grid.className = "chatbot-reply-grid chatbot-times";
-      data.forEach((slot) => {
-        const hora = String(slot.hora || "").slice(0, 5);
-        if (!hora) return;
-        grid.appendChild(replyButton(hora, () => elegirHora(hora)));
+      clearReplies();
+      cercanas.forEach((libre) => {
+        addReply(replyButton(
+          `<i class="fa-regular fa-clock"></i> Usar las ${esc(libre)}`,
+          () => {
+            addUser(`Usar las ${libre}`);
+            seleccionarHora(fecha, libre);
+          },
+          { primary: true },
+        ));
       });
-      els.replies.appendChild(grid);
-
       addReply(replyButton(
-        '<i class="fa-regular fa-calendar"></i> Elegir otro día',
-        () => askFecha(),
+        '<i class="fa-regular fa-pen-to-square"></i> Elegir otra hora',
+        () => askFecha({ fecha, hora }),
       ));
     } catch (err) {
       if (token !== state.token) return;
       hideTyping();
-      addBot("No se pudieron consultar las horas disponibles.", {
-        variant: "error",
-      });
+      addBot("No se pudo consultar la disponibilidad.", { variant: "error" });
       console.error("Chatbot citas:", err);
       clearReplies();
       addReply(replyButton(
         '<i class="fa-solid fa-rotate-right"></i> Reintentar',
-        () => cargarHoras(fecha),
+        () => comprobarDisponibilidad(fecha, hora),
         { primary: true },
       ));
       addReply(replyButton(
-        '<i class="fa-regular fa-calendar"></i> Elegir otro día',
-        () => askFecha(),
+        '<i class="fa-regular fa-calendar"></i> Elegir otra fecha u hora',
+        () => askFecha({ fecha, hora }),
       ));
     }
   }
 
-  function elegirHora(hora) {
+  async function ofrecerOtroDia(fecha, hora, token) {
+    clearReplies();
+    let siguiente = "";
+
+    try {
+      const { data, error } = await db.rpc("obtener_dias_disponibles", {
+        p_dias: 60,
+      });
+      if (error) throw error;
+      const fechas = (Array.isArray(data) ? data : [])
+        .map((d) => String(d?.fecha || "").slice(0, 10))
+        .filter(Boolean);
+      siguiente = fechas.find((f) => f > fecha) || fechas[0] || "";
+    } catch (err) {
+      console.warn("Chatbot citas: no se pudieron consultar otros días", err);
+    }
+
+    if (token !== state.token) return;
+
+    if (siguiente) {
+      addReply(replyButton(
+        `<i class="fa-regular fa-calendar"></i> Probar el ${esc(fechaCorta(siguiente))}`,
+        () => askFecha({ fecha: siguiente }),
+        { primary: true },
+      ));
+    }
+    addReply(replyButton(
+      '<i class="fa-regular fa-calendar"></i> Elegir otra fecha',
+      () => askFecha({ fecha, hora }),
+      { primary: !siguiente },
+    ));
+  }
+
+  function seleccionarHora(fecha, hora) {
+    state.fecha = fecha;
     state.hora = hora;
-    addUser(hora);
     state.nombre = state.nombre || state.perfil.nombre || "";
     state.telefono = state.telefono || state.perfil.telefono || "";
+    clearReplies();
+    addBot(
+      `Perfecto, reservamos el <strong>${esc(fechaLarga(fecha))}</strong> a las <strong>${esc(hora)}</strong>.`,
+      { raw: true },
+    );
     pedirDatos();
   }
 
@@ -701,7 +841,10 @@
       state.telefono = "";
       pedirTelefono();
     }));
-    addReply(replyButton("Cambiar día u hora", () => askFecha()));
+    addReply(replyButton("Cambiar día u hora", () => askFecha({
+      fecha: state.fecha,
+      hora: state.hora,
+    })));
   }
 
   function desactivarRespuestas() {
@@ -767,10 +910,12 @@
       const message = /failed to fetch|network/i.test(raw)
         ? "No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo."
         : raw || "No se pudo guardar la cita.";
-      addBot(message, { variant: "error" });
+
       clearReplies();
+      state.busy = false;
 
       if (/sesión|sesion|jwt|no autorizado/i.test(raw)) {
+        addBot(message, { variant: "error" });
         addReply(replyLink(
           '<i class="fa-solid fa-right-to-bracket"></i> Iniciar sesión',
           urlLogin(),
@@ -780,18 +925,24 @@
           '<i class="fa-solid fa-rotate-right"></i> Reintentar',
           () => startConversation(),
         ));
-      } else {
-        addReply(replyButton(
-          '<i class="fa-regular fa-clock"></i> Elegir otra hora',
-          () => cargarHoras(state.fecha),
-          { primary: true },
-        ));
-        addReply(replyButton(
-          '<i class="fa-regular fa-calendar"></i> Elegir otro día',
-          () => askFecha(),
-        ));
+        return;
       }
-      state.busy = false;
+
+      if (/hora|franja|cerrad|no hay citas|fuera del horario|horario|09:00|21:00|demasiado lejos|a partir de mañana/i.test(raw)) {
+        await comprobarDisponibilidad(state.fecha, state.hora);
+        return;
+      }
+
+      addBot(message, { variant: "error" });
+      addReply(replyButton(
+        '<i class="fa-solid fa-rotate-right"></i> Reintentar',
+        () => confirmarCita(),
+        { primary: true },
+      ));
+      addReply(replyButton(
+        '<i class="fa-regular fa-calendar"></i> Elegir otra fecha u hora',
+        () => askFecha({ fecha: state.fecha, hora: state.hora }),
+      ));
     }
   }
 

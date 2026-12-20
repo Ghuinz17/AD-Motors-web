@@ -61,11 +61,30 @@ create table if not exists public.dias_bloqueados_citas (
   creado_en   timestamptz not null default now()
 );
 
+-- Franjas horarias bloqueadas dentro de un día (por ejemplo, un lunes por la mañana).
+create table if not exists public.franjas_bloqueadas_citas (
+  id           bigint generated always as identity primary key,
+  fecha        date not null,
+  hora_inicio  time not null,
+  hora_fin     time not null,
+  motivo       text,
+  creado_en    timestamptz not null default now(),
+  constraint franjas_bloqueadas_citas_rango_check check (
+    hora_inicio >= time '09:00'
+    and hora_fin <= time '21:00'
+    and hora_inicio < hora_fin
+  )
+);
+
+create index if not exists idx_franjas_bloqueadas_citas_fecha
+  on public.franjas_bloqueadas_citas (fecha, hora_inicio);
+
 -- ------------------------------------------------------------
 -- 3. RLS: solo administradores pueden leer la configuración
 -- ------------------------------------------------------------
 alter table public.configuracion_citas enable row level security;
 alter table public.dias_bloqueados_citas enable row level security;
+alter table public.franjas_bloqueadas_citas enable row level security;
 
 drop policy if exists "config_citas_select_admin" on public.configuracion_citas;
 create policy "config_citas_select_admin"
@@ -81,9 +100,43 @@ create policy "dias_bloqueados_select_admin"
   to authenticated
   using (public.es_admin());
 
+drop policy if exists "franjas_bloqueadas_select_admin" on public.franjas_bloqueadas_citas;
+create policy "franjas_bloqueadas_select_admin"
+  on public.franjas_bloqueadas_citas
+  for select
+  to authenticated
+  using (public.es_admin());
+
+grant select on public.franjas_bloqueadas_citas to authenticated;
+
+-- Devuelve true si la cita [p_hora, p_hora + duración) se solapa con
+-- alguna franja bloqueada de ese día.
+create or replace function public.hora_bloqueada_cita(
+  p_fecha    date,
+  p_hora     time,
+  p_duracion integer
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.franjas_bloqueadas_citas f
+    where f.fecha = p_fecha
+      and f.hora_inicio::interval < p_hora::interval + make_interval(mins => greatest(coalesce(p_duracion, 60), 1))
+      and f.hora_fin::interval > p_hora::interval
+  );
+$$;
+
+revoke all on function public.hora_bloqueada_cita(date, time, integer) from public, anon, authenticated;
+
 -- ------------------------------------------------------------
 -- 4. Validación común de citas
 --    - Bloquea siempre de 21:00 a 09:00.
+--    - Impide reservar en franjas bloqueadas.
 --    - Impide superar la capacidad de la franja.
 -- ------------------------------------------------------------
 create or replace function public.validar_cita_visita()
@@ -115,6 +168,10 @@ begin
      or new.hora_visita + make_interval(mins => coalesce(new.duracion_min, 60)) > time '21:00'
      or new.hora_visita + make_interval(mins => coalesce(new.duracion_min, 60)) <= new.hora_visita then
     raise exception 'Las citas solo pueden realizarse entre las 09:00 y las 21:00.';
+  end if;
+
+  if public.hora_bloqueada_cita(new.fecha_visita, new.hora_visita, coalesce(new.duracion_min, 60)) then
+    raise exception 'Esa hora está bloqueada en la agenda. Elige otra franja.';
   end if;
 
   select * into v_cfg
@@ -221,6 +278,7 @@ begin
       timestamp '2000-01-01' + v_cfg.hora_cierre - make_interval(mins => v_cfg.duracion_min),
       make_interval(mins => v_cfg.duracion_min)
     ) gs
+    where not public.hora_bloqueada_cita(p_fecha, gs::time, v_cfg.duracion_min)
   )
   select s.h,
          greatest(v_cfg.capacidad - count(r.id)::integer, 0) as disponibles
@@ -239,7 +297,7 @@ $$;
 revoke all on function public.obtener_horas_disponibles(date) from public, anon;
 grant execute on function public.obtener_horas_disponibles(date) to authenticated;
 
--- Días con al menos una franja libre, para los botones del chatbot.
+-- Días con al menos una franja libre, para sugerir otro día en el chatbot.
 create or replace function public.obtener_dias_disponibles(p_dias integer default 14)
 returns table (fecha date, libres integer)
 language plpgsql
@@ -366,6 +424,10 @@ begin
 
   if (extract(epoch from (p_hora - v_cfg.hora_apertura))::integer % (v_cfg.duracion_min * 60)) <> 0 then
     raise exception 'Selecciona una de las horas disponibles.';
+  end if;
+
+  if public.hora_bloqueada_cita(p_fecha, p_hora, v_cfg.duracion_min) then
+    raise exception 'Esa hora está bloqueada en la agenda. Elige otra franja.';
   end if;
 
   select * into v_veh
@@ -599,6 +661,133 @@ $$;
 revoke all on function public.desbloquear_dia_cita(date) from public, anon;
 grant execute on function public.desbloquear_dia_cita(date) to authenticated;
 
+-- Devuelve los días completos y las franjas bloqueadas de un rango de fechas.
+create or replace function public.obtener_bloqueos_citas(
+  p_desde date,
+  p_hasta date
+)
+returns table (
+  tipo        text,
+  id          bigint,
+  fecha       date,
+  hora_inicio time,
+  hora_fin    time,
+  motivo      text
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not public.es_admin() then
+    raise exception 'No autorizado.';
+  end if;
+
+  if p_desde is null or p_hasta is null or p_hasta < p_desde then
+    raise exception 'Rango de fechas no válido.';
+  end if;
+
+  return query
+  select *
+  from (
+    select 'dia'::text as tipo,
+           null::bigint as id,
+           d.fecha,
+           null::time as hora_inicio,
+           null::time as hora_fin,
+           d.motivo
+    from public.dias_bloqueados_citas d
+    where d.fecha between p_desde and p_hasta
+    union all
+    select 'franja'::text as tipo,
+           f.id,
+           f.fecha,
+           f.hora_inicio,
+           f.hora_fin,
+           f.motivo
+    from public.franjas_bloqueadas_citas f
+    where f.fecha between p_desde and p_hasta
+  ) b
+  order by b.fecha, b.tipo, b.hora_inicio nulls first;
+end;
+$$;
+
+revoke all on function public.obtener_bloqueos_citas(date, date) from public, anon;
+grant execute on function public.obtener_bloqueos_citas(date, date) to authenticated;
+
+create or replace function public.bloquear_franja_cita(
+  p_fecha       date,
+  p_hora_inicio time,
+  p_hora_fin    time,
+  p_motivo      text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.es_admin() then
+    raise exception 'No autorizado.';
+  end if;
+
+  if p_fecha is null or p_hora_inicio is null or p_hora_fin is null then
+    raise exception 'Selecciona la fecha y la franja horaria.';
+  end if;
+
+  if p_hora_inicio < time '09:00'
+     or p_hora_fin > time '21:00'
+     or p_hora_inicio >= p_hora_fin then
+    raise exception 'La franja debe estar entre las 09:00 y las 21:00 y terminar después de empezar.';
+  end if;
+
+  if exists (select 1 from public.dias_bloqueados_citas where fecha = p_fecha) then
+    raise exception 'Ese día completo ya está bloqueado. Desbloquéalo antes de añadir franjas.';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('bloqueo:' || p_fecha::text));
+
+  if exists (
+    select 1
+    from public.franjas_bloqueadas_citas f
+    where f.fecha = p_fecha
+      and f.hora_inicio < p_hora_fin
+      and f.hora_fin > p_hora_inicio
+  ) then
+    raise exception 'Ya hay una franja bloqueada que coincide con ese horario.';
+  end if;
+
+  insert into public.franjas_bloqueadas_citas (fecha, hora_inicio, hora_fin, motivo)
+  values (p_fecha, p_hora_inicio, p_hora_fin, nullif(trim(coalesce(p_motivo, '')), ''));
+end;
+$$;
+
+revoke all on function public.bloquear_franja_cita(date, time, time, text) from public, anon;
+grant execute on function public.bloquear_franja_cita(date, time, time, text) to authenticated;
+
+create or replace function public.desbloquear_franja_cita(p_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.es_admin() then
+    raise exception 'No autorizado.';
+  end if;
+
+  delete from public.franjas_bloqueadas_citas where id = p_id;
+
+  if not found then
+    raise exception 'No se encontró la franja bloqueada.';
+  end if;
+end;
+$$;
+
+revoke all on function public.desbloquear_franja_cita(bigint) from public, anon;
+grant execute on function public.desbloquear_franja_cita(bigint) to authenticated;
+
 create or replace function public.confirmar_solicitud_visita(p_id uuid)
 returns void
 language plpgsql
@@ -658,6 +847,10 @@ begin
      or v_sol.hora_visita < v_cfg.hora_apertura
      or v_fin > v_cfg.hora_cierre then
     raise exception 'La hora solicitada está fuera del horario de citas.';
+  end if;
+
+  if public.hora_bloqueada_cita(v_sol.fecha_visita, v_sol.hora_visita, v_cfg.duracion_min) then
+    raise exception 'Esa hora está bloqueada en la agenda.';
   end if;
 
   update public.solicitudes_revision

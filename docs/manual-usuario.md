@@ -83,13 +83,14 @@ En la página de inicio y en el detalle de cada vehículo verás un botón flota
 
 1. Pulsa **Asistente de AD Motor´s**. Si no has iniciado sesión, el asistente te mostrará un botón **Iniciar sesión**. Solo las cuentas con sesión iniciada pueden reservar.
 2. Si abres el chat desde el detalle de un vehículo, el asistente te propondrá reservar la visita para ese coche. Desde la página de inicio podrás elegir el vehículo entre los disponibles.
-3. Elige el día entre los que tienen huecos libres y, después, la hora disponible.
-4. Revisa tu nombre y teléfono (puedes cambiarlos). El teléfono debe tener 9 dígitos.
-5. Comprueba el resumen y pulsa **Confirmar cita**.
+3. Indica la fecha y la hora con los mismos selectores del formulario de visita y pulsa **Comprobar disponibilidad**.
+4. Si esa hora está ocupada o fuera del horario de citas, el asistente te mostrará la hora libre más cercana de ese mismo día para usarla con un clic o elegir otra.
+5. Revisa tu nombre y teléfono (puedes cambiarlos). El teléfono debe tener 9 dígitos.
+6. Comprueba el resumen y pulsa **Confirmar cita**.
 
 La cita queda **confirmada automáticamente**, la franja se bloquea en la agenda de AD Motor´s y se envía una copia al calendario de la empresa (visible en el iPhone en el calendario «Citas AD Motor´s»). El horario de citas está siempre entre las 09:00 y las 21:00; no se pueden reservar horas de noche.
 
-Si en algún momento no aparecen horas para un día, elige otro día: puede que esté completo, bloqueado o fuera del horario configurado. Puedes cerrar el chat con la **X**, reiniciarlo con el botón de reinicio o volver a abrirlo cuando quieras.
+Si ese día no tiene ninguna hora libre (porque está completo, bloqueado o no es día de citas), el asistente te propondrá otro día con huecos disponibles. Puedes cerrar el chat con la **X**, reiniciarlo con el botón de reinicio o volver a abrirlo cuando quieras.
 
 El formulario **Solicitar visita** sigue disponible: esas solicitudes quedan como **Pendientes** hasta que AD Motor´s las confirma. Al confirmarlas, también se añaden automáticamente a Google Calendar.
 
@@ -150,7 +151,10 @@ Cada solicitud muestra su estado (**Pendiente**, **Confirmada** o **Cancelada**)
 
 - Marca los días de la semana en los que se pueden reservar citas.
 - Define la **apertura** y el **cierre** (siempre dentro de **09:00–21:00**), la **duración** de cada cita, las **citas por franja** (1 = una sola cita por hora) y la **antelación máxima** en días.
-- En **Días bloqueados** puedes añadir una fecha (por ejemplo, un festivo o vacaciones) con un motivo opcional. Ese día dejará de ofrecer horas en el chatbot. Puedes desbloquearlo cuando quieras.
+- En **Calendario de disponibilidad** verás el mes en curso. Pulsa un día para:
+  - **Bloquear todo el día** (por ejemplo, un festivo o vacaciones) con un motivo opcional.
+  - **Bloquear una franja horaria** (por ejemplo, un lunes de 09:00 a 14:00) indicando desde, hasta y un motivo opcional.
+  Los días bloqueados completos se marcan en rojo y los días con franjas bloqueadas en naranja. Pulsa el día para consultar o quitar sus bloqueos. Los bloqueos afectan al chatbot y a la confirmación de solicitudes.
 
 Los cambios de horario no modifican citas ya confirmadas: solo afectan a las nuevas reservas y a cómo se interpretan las solicitudes pendientes al confirmarlas.
 

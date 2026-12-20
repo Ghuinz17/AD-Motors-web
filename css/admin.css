@@ -77,7 +77,7 @@
 .admin-sync-error-text { font-size:.74rem; color:var(--danger); max-width:560px; overflow-wrap:anywhere; line-height:1.35 }
 
 /* --- Horario de citas --- */
-.admin-citas-grid { display:grid; grid-template-columns:1.15fr .85fr; gap:1rem; align-items:start }
+.admin-citas-grid { display:grid; grid-template-columns:1fr; gap:1rem; align-items:start }
 .admin-citas-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--r); padding:1.1rem; box-shadow:var(--shadow) }
 .admin-citas-subtitle { font-size:.98rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:.5rem; margin-bottom:.35rem }
 .admin-citas-subtitle i { color:var(--primary) }
@@ -92,14 +92,51 @@
 .admin-citas-campos .form-group { margin-bottom:.85rem }
 .admin-citas-campos .form-input { padding-top:.65rem; padding-bottom:.65rem }
 .admin-opcional { color:var(--text3); font-weight:400; text-transform:none; letter-spacing:0 }
-.admin-bloqueo-form { display:grid; grid-template-columns:1fr; gap:.1rem; margin-bottom:.85rem }
-.admin-bloqueo-form .form-group { margin-bottom:.75rem }
 .admin-bloqueos-list { display:flex; flex-direction:column; gap:.5rem }
 .admin-bloqueo-item { display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.55rem .7rem; background:var(--bg); border:1px solid var(--border); border-radius:var(--r-sm); flex-wrap:wrap }
 .admin-bloqueo-info { display:flex; flex-direction:column; gap:.1rem; font-size:.8rem; min-width:0 }
 .admin-bloqueo-fecha { font-weight:800; color:var(--text) }
 .admin-bloqueo-motivo { color:var(--text2); font-size:.75rem; overflow-wrap:anywhere }
 .admin-bloqueo-vacio { font-size:.8rem; color:var(--text2); padding:.5rem 0 }
+
+/* --- Calendario de disponibilidad --- */
+.admin-cal-aviso { font-size:.78rem; color:var(--text2); background:var(--bg3); border:1px solid var(--border); border-radius:var(--r-sm); padding:.55rem .7rem; margin-bottom:.75rem; line-height:1.4 }
+.admin-cal-head { display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:.75rem; flex-wrap:wrap }
+.admin-cal-mes { font-size:1rem; font-weight:800; color:var(--text); text-transform:capitalize }
+.admin-cal-head-actions { display:flex; align-items:center; gap:.4rem }
+.admin-cal-semana, .admin-cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.35rem }
+.admin-cal-semana { margin-bottom:.35rem }
+.admin-cal-semana span { text-align:center; font-size:.68rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text3) }
+.admin-cal-empty { min-height:56px }
+.admin-cal-day { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.28rem; min-height:56px; padding:.35rem .2rem; border:1px solid var(--border); border-radius:10px; background:var(--bg); color:var(--text); font-family:inherit; font-size:.86rem; font-weight:700; cursor:pointer; transition:var(--t) }
+.admin-cal-day:hover { border-color:var(--primary); background:var(--primary-lt); color:var(--primary) }
+.admin-cal-day.is-past { opacity:.45 }
+.admin-cal-day.is-nonworking { background:var(--bg3); color:var(--text3) }
+.admin-cal-day.is-today { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary) }
+.admin-cal-day.is-selected { outline:2px solid var(--primary); outline-offset:1px }
+.admin-cal-day.is-blocked, .admin-cal-day.is-blocked:hover { background:rgba(239,68,68,.14); border-color:rgba(239,68,68,.55); color:var(--danger) }
+.admin-cal-day.is-partial, .admin-cal-day.is-partial:hover { background:rgba(245,158,11,.14); border-color:rgba(245,158,11,.55) }
+.admin-cal-num { line-height:1 }
+.admin-cal-dots { display:flex; gap:3px; min-height:6px }
+.admin-cal-dot { width:6px; height:6px; border-radius:50%; display:inline-block; flex-shrink:0 }
+.admin-cal-dot.dia { background:var(--danger) }
+.admin-cal-dot.franja { background:var(--warning) }
+.admin-cal-leyenda { display:flex; flex-wrap:wrap; gap:.75rem; margin-top:.75rem; font-size:.74rem; color:var(--text2) }
+.admin-cal-leyenda span { display:inline-flex; align-items:center; gap:.35rem }
+.admin-cal-detalle { margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:.75rem }
+.admin-cal-detalle-head { display:flex; align-items:flex-start; justify-content:space-between; gap:.75rem; flex-wrap:wrap }
+.admin-cal-detalle-title { font-size:.92rem; font-weight:800; color:var(--text); display:flex; align-items:center; gap:.45rem; text-transform:capitalize }
+.admin-cal-detalle-title i { color:var(--primary) }
+.admin-cal-estado { display:inline-flex; align-items:center; margin-top:.25rem; font-size:.68rem; font-weight:800; letter-spacing:.03em; text-transform:uppercase; color:var(--text3) }
+.admin-cal-estado.is-blocked { color:var(--danger) }
+.admin-cal-estado.is-partial { color:var(--warning) }
+.admin-cal-form { display:flex; flex-direction:column; gap:.55rem; background:var(--bg); border:1px solid var(--border); border-radius:var(--r-sm); padding:.75rem }
+.admin-cal-form .form-group { margin-bottom:0 }
+.admin-cal-form-title { display:flex; align-items:center; gap:.4rem; font-size:.82rem; font-weight:800; color:var(--text) }
+.admin-cal-form-title i { color:var(--primary) }
+.admin-cal-form-row { display:grid; grid-template-columns:1fr 1fr; gap:.75rem }
+.admin-cal-form .btn { align-self:flex-start }
+.admin-cal-subtitle { font-size:.72rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text3); margin-bottom:.45rem }
 
 @media (max-width:780px) {
   .admin-citas-grid { grid-template-columns:1fr }
@@ -111,4 +148,8 @@
   .admin-actions { width:100% }
   .admin-visita-actions { width:100% }
   .admin-citas-campos { grid-template-columns:1fr }
+  .admin-cal-semana, .admin-cal-grid { gap:.22rem }
+  .admin-cal-day { min-height:48px; font-size:.78rem; padding:.25rem .1rem; border-radius:8px }
+  .admin-cal-empty { min-height:48px }
+  .admin-cal-form-row { grid-template-columns:1fr }
 }

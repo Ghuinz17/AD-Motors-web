@@ -30,7 +30,10 @@ let imgABorrar    = [];   // [{ id, imagen }] existentes que se borrarán al gua
 let imgDragIndex  = null; // índice de la miniatura que se está arrastrando
 let eliminarId    = null; // id pendiente de confirmar eliminación
 let visitas       = [];   // solicitudes de visita cargadas desde la BD
-let diasBloqueados = [];  // días cerrados en la agenda de citas
+let bloqueosCitas = [];    // días y franjas bloqueadas del mes visible
+let diasCitasSemana = [1, 2, 3, 4, 5]; // días laborables según la configuración
+let calMes = null;         // primer día del mes visible en el calendario
+let calDiaSeleccionado = null; // fecha ISO seleccionada en el calendario
 let citasPollTimer = null;
 let citasPollCount = 0;
 let arrastrandoId = null; // fila que se está arrastrando
@@ -744,7 +747,7 @@ function programarRecargaVisitas() {
   }, 2500);
 }
 
-// ─── Horario de citas y días bloqueados ─────────────────────────────────────
+// ─── Horario de citas y calendario de disponibilidad ───────────────────────
 function timeToMinutes(value) {
   const [h, m] = String(value || '').split(':').map(Number);
   if (!Number.isFinite(h) || !Number.isFinite(m)) return NaN;
@@ -762,11 +765,12 @@ async function cargarConfiguracionCitas() {
   if (error || !data) {
     if (estado) estado.textContent = 'Sin configurar';
     console.warn('Configuración de citas no disponible:', error);
-    await cargarDiasBloqueados();
+    await cargarBloqueosCalendario();
     return;
   }
 
   const dias = (data.dias_semana || []).map(Number);
+  diasCitasSemana = dias.length ? dias : [1, 2, 3, 4, 5];
   document.querySelectorAll('input[name="citasDia"]').forEach(cb => {
     cb.checked = dias.includes(Number(cb.value));
   });
@@ -782,7 +786,7 @@ async function cargarConfiguracionCitas() {
   setVal('citasAnticipacion', data.dias_anticipacion ?? 30);
 
   if (estado) estado.textContent = 'Guardado';
-  await cargarDiasBloqueados();
+  await cargarBloqueosCalendario();
 }
 
 async function guardarConfiguracionCitas(event) {
@@ -849,62 +853,310 @@ async function guardarConfiguracionCitas(event) {
   }
 }
 
-async function cargarDiasBloqueados() {
-  const cont = document.getElementById('diasBloqueadosList');
-  if (!cont) return;
-  const { data, error } = await db
-    .from('dias_bloqueados_citas')
-    .select('fecha,motivo')
-    .order('fecha', { ascending: true });
-
-  if (error) {
-    cont.innerHTML = '<div class="admin-bloqueo-vacio">Ejecuta el SQL de citas para activar los días bloqueados.</div>';
-    return;
-  }
-  diasBloqueados = data || [];
-  renderDiasBloqueados();
+// ─── Calendario de disponibilidad: días y franjas bloqueadas ───────────────
+function fechaISO(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
-function renderDiasBloqueados() {
-  const cont = document.getElementById('diasBloqueadosList');
-  if (!cont) return;
-  if (!diasBloqueados.length) {
-    cont.innerHTML = '<div class="admin-bloqueo-vacio">No hay días bloqueados.</div>';
+function hoyISO() {
+  return fechaISO(new Date());
+}
+
+function fechaLargaCalendario(fecha) {
+  try {
+    const texto = new Date(`${fecha}T12:00:00`).toLocaleDateString('es-ES', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+    });
+    return texto.charAt(0).toUpperCase() + texto.slice(1);
+  } catch (_) {
+    return fecha;
+  }
+}
+
+function horaCorta(value) {
+  return String(value || '').slice(0, 5);
+}
+
+function bloqueosDelDia(fecha) {
+  return bloqueosCitas.filter(b => String(b.fecha || '').slice(0, 10) === fecha);
+}
+
+function cerrarAvisoCalendario() {
+  const aviso = document.getElementById('calAviso');
+  if (!aviso) return;
+  aviso.classList.add('hidden');
+  aviso.textContent = '';
+}
+
+function mostrarAvisoCalendario(msg) {
+  const aviso = document.getElementById('calAviso');
+  if (!aviso) return;
+  aviso.textContent = msg;
+  aviso.classList.remove('hidden');
+}
+
+async function cargarBloqueosCalendario() {
+  if (!calMes) {
+    const hoy = new Date();
+    calMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+  }
+
+  const desde = fechaISO(new Date(calMes.getFullYear(), calMes.getMonth(), 1));
+  const hasta = fechaISO(new Date(calMes.getFullYear(), calMes.getMonth() + 1, 0));
+
+  const { data, error } = await db.rpc('obtener_bloqueos_citas', {
+    p_desde: desde,
+    p_hasta: hasta,
+  });
+
+  if (error) {
+    bloqueosCitas = [];
+    const detalle = String(error.message || '');
+    const faltaSql = /function|schema cache|does not exist|no existe|not found/i.test(detalle);
+    mostrarAvisoCalendario(
+      faltaSql
+        ? 'Vuelve a ejecutar el SQL de citas para activar el calendario de bloqueos.'
+        : (detalle || 'No se pudieron cargar los bloqueos del calendario.')
+    );
+    renderCalendarioCitas();
     return;
   }
-  cont.innerHTML = diasBloqueados.map(d => {
-    const fecha = String(d.fecha || '').slice(0, 10);
-    const texto = fecha
-      ? new Date(fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-      : '—';
-    const motivo = d.motivo ? `<span class="admin-bloqueo-motivo">${esc(d.motivo)}</span>` : '';
-    const id = safeId(fecha);
-    return `
+
+  cerrarAvisoCalendario();
+  bloqueosCitas = Array.isArray(data) ? data : [];
+  renderCalendarioCitas();
+}
+
+function renderCalendarioCitas() {
+  const grid = document.getElementById('calGrid');
+  const mesEl = document.getElementById('calMes');
+  if (!grid || !mesEl || !calMes) return;
+
+  const y = calMes.getFullYear();
+  const m = calMes.getMonth();
+  const nombreMes = calMes.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+  mesEl.textContent = nombreMes.charAt(0).toUpperCase() + nombreMes.slice(1);
+
+  const primerDiaSemana = (new Date(y, m, 1).getDay() + 6) % 7; // lunes = 0
+  const diasMes = new Date(y, m + 1, 0).getDate();
+  const hoy = hoyISO();
+  let html = '';
+
+  for (let i = 0; i < primerDiaSemana; i++) {
+    html += '<span class="admin-cal-empty" aria-hidden="true"></span>';
+  }
+
+  for (let dia = 1; dia <= diasMes; dia++) {
+    const fecha = fechaISO(new Date(y, m, dia));
+    const bloques = bloqueosDelDia(fecha);
+    const diaBloqueado = bloques.find(b => b.tipo === 'dia');
+    const franjas = bloques.filter(b => b.tipo === 'franja');
+    const isodow = ((new Date(y, m, dia).getDay() + 6) % 7) + 1;
+    const noLaborable = !diasCitasSemana.includes(isodow);
+
+    const clases = ['admin-cal-day'];
+    if (fecha < hoy) clases.push('is-past');
+    if (fecha === hoy) clases.push('is-today');
+    if (noLaborable) clases.push('is-nonworking');
+    if (diaBloqueado) clases.push('is-blocked');
+    else if (franjas.length) clases.push('is-partial');
+    if (fecha === calDiaSeleccionado) clases.push('is-selected');
+
+    const tituloPartes = [];
+    if (diaBloqueado) {
+      tituloPartes.push(`Día bloqueado${diaBloqueado.motivo ? `: ${diaBloqueado.motivo}` : ''}`);
+    }
+    franjas.forEach(f => {
+      tituloPartes.push(`${horaCorta(f.hora_inicio)}–${horaCorta(f.hora_fin)}${f.motivo ? `: ${f.motivo}` : ''}`);
+    });
+    const title = tituloPartes.length
+      ? `${fechaLargaCalendario(fecha)} · ${tituloPartes.join(' · ')}`
+      : fechaLargaCalendario(fecha);
+
+    const puntos = [];
+    if (diaBloqueado) puntos.push('<i class="admin-cal-dot dia"></i>');
+    for (let i = 0; i < Math.min(franjas.length, 3); i++) {
+      puntos.push('<i class="admin-cal-dot franja"></i>');
+    }
+
+    html += `
+      <button type="button" class="${clases.join(' ')}" data-fecha="${fecha}" title="${esc(title)}" aria-label="${esc(title)}" aria-pressed="${fecha === calDiaSeleccionado ? 'true' : 'false'}">
+        <span class="admin-cal-num">${dia}</span>
+        <span class="admin-cal-dots" aria-hidden="true">${puntos.join('')}</span>
+      </button>`;
+  }
+
+  grid.innerHTML = html;
+  renderDetalleCalendario();
+}
+
+function renderDetalleCalendario() {
+  const cont = document.getElementById('calDetalle');
+  if (!cont) return;
+
+  if (!calDiaSeleccionado) {
+    cont.classList.add('hidden');
+    cont.innerHTML = '';
+    return;
+  }
+
+  const fecha = calDiaSeleccionado;
+  const bloques = bloqueosDelDia(fecha);
+  const diaBloqueado = bloques.find(b => b.tipo === 'dia');
+  const franjas = bloques
+    .filter(b => b.tipo === 'franja')
+    .sort((a, b) => String(a.hora_inicio).localeCompare(String(b.hora_inicio)));
+  const esPasado = fecha < hoyISO();
+
+  const estadoHtml = diaBloqueado
+    ? '<span class="admin-cal-estado is-blocked">Día bloqueado</span>'
+    : franjas.length
+      ? '<span class="admin-cal-estado is-partial">Con franjas bloqueadas</span>'
+      : '<span class="admin-cal-estado">Sin bloqueos</span>';
+
+  const listaFranjas = franjas.length
+    ? franjas.map(f => `
+        <div class="admin-bloqueo-item">
+          <div class="admin-bloqueo-info">
+            <span class="admin-bloqueo-fecha">${esc(horaCorta(f.hora_inicio))} – ${esc(horaCorta(f.hora_fin))}</span>
+            ${f.motivo ? `<span class="admin-bloqueo-motivo">${esc(f.motivo)}</span>` : ''}
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-cal-action="desbloquear-franja" data-id="${esc(f.id)}">
+            <i class="fa-solid fa-lock-open"></i> Desbloquear
+          </button>
+        </div>`).join('')
+    : '<div class="admin-bloqueo-vacio">Sin franjas bloqueadas este día.</div>';
+
+  let accionesHtml = '';
+  if (esPasado) {
+    accionesHtml = '<div class="admin-cal-aviso">Este día ya ha pasado: solo puedes consultar o quitar sus bloqueos.</div>';
+    if (diaBloqueado) {
+      accionesHtml += `
+        <div class="admin-bloqueo-item">
+          <div class="admin-bloqueo-info">
+            <span class="admin-bloqueo-fecha">Todo el día</span>
+            ${diaBloqueado.motivo ? `<span class="admin-bloqueo-motivo">${esc(diaBloqueado.motivo)}</span>` : ''}
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-cal-action="desbloquear-dia">
+            <i class="fa-solid fa-lock-open"></i> Desbloquear día
+          </button>
+        </div>`;
+    }
+  } else if (diaBloqueado) {
+    accionesHtml = `
       <div class="admin-bloqueo-item">
         <div class="admin-bloqueo-info">
-          <span class="admin-bloqueo-fecha">${esc(texto)}</span>
-          ${motivo}
+          <span class="admin-bloqueo-fecha">Todo el día</span>
+          ${diaBloqueado.motivo ? `<span class="admin-bloqueo-motivo">${esc(diaBloqueado.motivo)}</span>` : ''}
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="desbloquearDiaCita('${id}')">
-          <i class="fa-solid fa-lock-open"></i> Desbloquear
+        <button type="button" class="btn btn-secondary btn-sm" data-cal-action="desbloquear-dia">
+          <i class="fa-solid fa-lock-open"></i> Desbloquear día
         </button>
-      </div>`;
-  }).join('');
+      </div>
+      <div class="admin-cal-aviso">Para bloquear solo unas horas, desbloquea primero el día completo.</div>`;
+  } else {
+    accionesHtml = `
+      <form id="calFormDia" class="admin-cal-form" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="calDiaMotivo">Bloquear todo el día · motivo <span class="admin-opcional">(opcional)</span></label>
+          <input type="text" id="calDiaMotivo" class="form-input no-icon" maxlength="120" placeholder="Festivo, vacaciones, inventario...">
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm"><i class="fa-solid fa-ban"></i> Bloquear todo el día</button>
+      </form>
+      <form id="calFormFranja" class="admin-cal-form" novalidate>
+        <strong class="admin-cal-form-title"><i class="fa-regular fa-clock"></i> Bloquear una franja horaria</strong>
+        <div class="admin-cal-form-row">
+          <div class="form-group">
+            <label class="form-label" for="calFranjaInicio">Desde</label>
+            <input type="time" id="calFranjaInicio" class="form-input no-icon" min="09:00" max="21:00" step="900" value="09:00">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="calFranjaFin">Hasta</label>
+            <input type="time" id="calFranjaFin" class="form-input no-icon" min="09:00" max="21:00" step="900" value="14:00">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="calFranjaMotivo">Motivo <span class="admin-opcional">(opcional)</span></label>
+          <input type="text" id="calFranjaMotivo" class="form-input no-icon" maxlength="120" placeholder="Médico, gestión, recado...">
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm"><i class="fa-regular fa-clock"></i> Bloquear franja</button>
+      </form>`;
+  }
+
+  cont.innerHTML = `
+    <div class="admin-cal-detalle-head">
+      <div>
+        <h4 class="admin-cal-detalle-title"><i class="fa-regular fa-calendar"></i> ${esc(fechaLargaCalendario(fecha))}</h4>
+        ${estadoHtml}
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" data-cal-action="cerrar">
+        <i class="fa-solid fa-xmark"></i> Cerrar
+      </button>
+    </div>
+    ${accionesHtml}
+    <div>
+      <div class="admin-cal-subtitle">Franjas bloqueadas</div>
+      <div class="admin-bloqueos-list">${listaFranjas}</div>
+    </div>`;
+  cont.classList.remove('hidden');
+}
+
+function cambiarMesCalendario(delta) {
+  const base = calMes || new Date();
+  calMes = new Date(base.getFullYear(), base.getMonth() + delta, 1);
+  calDiaSeleccionado = null;
+  cargarBloqueosCalendario();
+}
+
+function irAHoyCalendario() {
+  const hoy = new Date();
+  calMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+  calDiaSeleccionado = fechaISO(hoy);
+  cargarBloqueosCalendario();
+}
+
+function onCalendarioClick(event) {
+  const btn = event.target.closest('.admin-cal-day');
+  if (!btn || !btn.dataset.fecha) return;
+  calDiaSeleccionado = calDiaSeleccionado === btn.dataset.fecha ? null : btn.dataset.fecha;
+  renderCalendarioCitas();
+}
+
+function onDetalleCalendarioClick(event) {
+  const btn = event.target.closest('button[data-cal-action]');
+  if (!btn) return;
+  const action = btn.dataset.calAction;
+  if (action === 'cerrar') {
+    calDiaSeleccionado = null;
+    renderCalendarioCitas();
+  } else if (action === 'desbloquear-dia') {
+    desbloquearDiaCita(calDiaSeleccionado, btn);
+  } else if (action === 'desbloquear-franja') {
+    desbloquearFranjaCita(Number(btn.dataset.id), btn);
+  }
+}
+
+function onDetalleCalendarioSubmit(event) {
+  if (event.target.id === 'calFormDia') {
+    event.preventDefault();
+    bloquearDiaCita(event);
+  } else if (event.target.id === 'calFormFranja') {
+    event.preventDefault();
+    bloquearFranjaCita(event);
+  }
 }
 
 async function bloquearDiaCita(event) {
-  event.preventDefault();
-  const fechaEl = document.getElementById('bloqueoFecha');
-  const motivoEl = document.getElementById('bloqueoMotivo');
-  const btn = document.getElementById('btnBloquearDia');
-  const fecha = fechaEl?.value || '';
+  const fecha = calDiaSeleccionado;
+  if (!fecha) return;
+  if (fecha < hoyISO()) { showToast('No puedes bloquear una fecha pasada', 'error'); return; }
 
-  if (!fecha) { showToast('Selecciona una fecha para bloquear', 'error'); return; }
-  const hoy = new Date();
-  const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
-  if (fecha < hoyStr) { showToast('No puedes bloquear una fecha pasada', 'error'); return; }
-
-  setLoading(btn, true);
+  const motivoEl = document.getElementById('calDiaMotivo');
+  const btn = event?.submitter || event?.target?.querySelector('button[type="submit"]');
+  if (btn) setLoading(btn, true);
   try {
     const { error } = await db.rpc('bloquear_dia_cita', {
       p_fecha: fecha,
@@ -912,25 +1164,84 @@ async function bloquearDiaCita(event) {
     });
     if (error) throw error;
     showToast('Día bloqueado en la agenda', 'success');
-    if (fechaEl) fechaEl.value = '';
-    if (motivoEl) motivoEl.value = '';
-    await cargarDiasBloqueados();
+    await cargarBloqueosCalendario();
   } catch (err) {
     showToast(err?.message || 'No se pudo bloquear el día', 'error');
   } finally {
-    if (btn) setLoading(btn, false);
+    if (btn && document.body.contains(btn)) setLoading(btn, false);
   }
 }
 
-async function desbloquearDiaCita(fecha) {
+async function bloquearFranjaCita(event) {
+  const fecha = calDiaSeleccionado;
   if (!fecha) return;
+  if (fecha < hoyISO()) { showToast('No puedes bloquear una fecha pasada', 'error'); return; }
+
+  const inicio = document.getElementById('calFranjaInicio')?.value || '';
+  const fin = document.getElementById('calFranjaFin')?.value || '';
+  const motivo = document.getElementById('calFranjaMotivo')?.value.trim() || null;
+  const btn = event?.submitter || event?.target?.querySelector('button[type="submit"]');
+
+  const minInicio = timeToMinutes(inicio);
+  const minFin = timeToMinutes(fin);
+  if (!inicio || !fin || !Number.isFinite(minInicio) || !Number.isFinite(minFin)) {
+    showToast('Indica la hora de inicio y de fin', 'error');
+    return;
+  }
+  if (minInicio >= minFin) {
+    showToast('La hora de fin debe ser posterior a la de inicio', 'error');
+    return;
+  }
+  if (minInicio < 9 * 60 || minFin > 21 * 60) {
+    showToast('La franja debe estar entre las 09:00 y las 21:00', 'error');
+    return;
+  }
+
+  if (btn) setLoading(btn, true);
+  try {
+    const { error } = await db.rpc('bloquear_franja_cita', {
+      p_fecha: fecha,
+      p_hora_inicio: inicio,
+      p_hora_fin: fin,
+      p_motivo: motivo,
+    });
+    if (error) throw error;
+    showToast('Franja horaria bloqueada', 'success');
+    await cargarBloqueosCalendario();
+  } catch (err) {
+    showToast(err?.message || 'No se pudo bloquear la franja', 'error');
+  } finally {
+    if (btn && document.body.contains(btn)) setLoading(btn, false);
+  }
+}
+
+async function desbloquearDiaCita(fecha, btn) {
+  if (!fecha) return;
+  if (btn) setLoading(btn, true);
   try {
     const { error } = await db.rpc('desbloquear_dia_cita', { p_fecha: fecha });
     if (error) throw error;
     showToast('Día desbloqueado', 'success');
-    await cargarDiasBloqueados();
+    await cargarBloqueosCalendario();
   } catch (err) {
     showToast(err?.message || 'No se pudo desbloquear el día', 'error');
+  } finally {
+    if (btn && document.body.contains(btn)) setLoading(btn, false);
+  }
+}
+
+async function desbloquearFranjaCita(id, btn) {
+  if (!Number.isFinite(id)) return;
+  if (btn) setLoading(btn, true);
+  try {
+    const { error } = await db.rpc('desbloquear_franja_cita', { p_id: id });
+    if (error) throw error;
+    showToast('Franja desbloqueada', 'success');
+    await cargarBloqueosCalendario();
+  } catch (err) {
+    showToast(err?.message || 'No se pudo desbloquear la franja', 'error');
+  } finally {
+    if (btn && document.body.contains(btn)) setLoading(btn, false);
   }
 }
 
@@ -942,7 +1253,12 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('vImagenes')?.addEventListener('change', onSeleccionImagenes);
   document.getElementById('btnConfirmarEliminar')?.addEventListener('click', confirmarEliminar);
   document.getElementById('formHorarioCitas')?.addEventListener('submit', guardarConfiguracionCitas);
-  document.getElementById('formBloquearDia')?.addEventListener('submit', bloquearDiaCita);
+  document.getElementById('calPrev')?.addEventListener('click', () => cambiarMesCalendario(-1));
+  document.getElementById('calNext')?.addEventListener('click', () => cambiarMesCalendario(1));
+  document.getElementById('calHoy')?.addEventListener('click', irAHoyCalendario);
+  document.getElementById('calGrid')?.addEventListener('click', onCalendarioClick);
+  document.getElementById('calDetalle')?.addEventListener('click', onDetalleCalendarioClick);
+  document.getElementById('calDetalle')?.addEventListener('submit', onDetalleCalendarioSubmit);
 
   // Solo dígitos en año, kilometraje y precio
   [['vAno', /[^0-9]/g], ['vKm', /[^0-9]/g], ['vPotencia', /[^0-9]/g], ['vPrecio', /[^0-9.,]/g]].forEach(([id, re]) => {

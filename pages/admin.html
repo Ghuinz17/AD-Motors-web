@@ -118,26 +118,34 @@
         </form>
 
         <div class="admin-citas-card">
-          <h3 class="admin-citas-subtitle"><i class="fa-solid fa-ban"></i> Días bloqueados</h3>
+          <h3 class="admin-citas-subtitle"><i class="fa-regular fa-calendar-days"></i> Calendario de disponibilidad</h3>
           <p class="admin-citas-help">
-            Un día bloqueado no ofrece horas en el chatbot aunque esté dentro del horario semanal.
+            Pulsa un día para bloquearlo completo o solo una franja horaria (por ejemplo, un lunes por la mañana).
+            Los bloqueos afectan al chatbot y a la confirmación de solicitudes.
           </p>
 
-          <form id="formBloquearDia" class="admin-bloqueo-form" novalidate>
-            <div class="form-group">
-              <label class="form-label" for="bloqueoFecha">Fecha</label>
-              <input type="date" id="bloqueoFecha" class="form-input no-icon">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="bloqueoMotivo">Motivo <span class="admin-opcional">(opcional)</span></label>
-              <input type="text" id="bloqueoMotivo" class="form-input no-icon" maxlength="120" placeholder="Festivo, vacaciones, inventario...">
-            </div>
-            <button type="submit" id="btnBloquearDia" class="btn btn-secondary">
-              <i class="fa-solid fa-ban"></i> Bloquear día
-            </button>
-          </form>
+          <div id="calAviso" class="admin-cal-aviso hidden"></div>
 
-          <div id="diasBloqueadosList" class="admin-bloqueos-list"></div>
+          <div class="admin-cal">
+            <div class="admin-cal-head">
+              <button type="button" id="calPrev" class="btn btn-secondary btn-sm" aria-label="Mes anterior" title="Mes anterior"><i class="fa-solid fa-chevron-left"></i></button>
+              <strong id="calMes" class="admin-cal-mes">—</strong>
+              <div class="admin-cal-head-actions">
+                <button type="button" id="calHoy" class="btn btn-secondary btn-sm">Hoy</button>
+                <button type="button" id="calNext" class="btn btn-secondary btn-sm" aria-label="Mes siguiente" title="Mes siguiente"><i class="fa-solid fa-chevron-right"></i></button>
+              </div>
+            </div>
+            <div class="admin-cal-semana" aria-hidden="true">
+              <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+            </div>
+            <div id="calGrid" class="admin-cal-grid"></div>
+            <div class="admin-cal-leyenda">
+              <span><i class="admin-cal-dot dia"></i> Día bloqueado</span>
+              <span><i class="admin-cal-dot franja"></i> Franja bloqueada</span>
+            </div>
+          </div>
+
+          <div id="calDetalle" class="admin-cal-detalle hidden"></div>
         </div>
       </div>
     </div>
