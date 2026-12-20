@@ -824,9 +824,9 @@
           <div id="chatbotReplies" class="chatbot-replies"></div>
           <div id="chatbotFoot" class="chatbot-foot">Citas: lunes a viernes · 09:00–21:00</div>
         </section>
-        <button type="button" id="chatbotToggle" class="chatbot-toggle" aria-controls="chatbotPanel" aria-expanded="false" title="Reservar visita">
+        <button type="button" id="chatbotToggle" class="chatbot-toggle" aria-controls="chatbotPanel" aria-expanded="false" title="Asistente de AD Motor´s">
           <i class="fa-regular fa-calendar-check"></i>
-          <span class="chatbot-toggle-text">Reservar visita</span>
+          <span class="chatbot-toggle-text">Asistente de AD Motor´s</span>
         </button>
       </div>`,
     );

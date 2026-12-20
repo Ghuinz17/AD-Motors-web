@@ -263,7 +263,7 @@ ADMotors/
 
 #### Chatbot de citas y Google Calendar
 
-- **Widget:** `js/chatbot.js` y `css/chatbot.css` montan un botón flotante **Reservar visita** y un panel de conversación por botones. No usa IA externa. Flujo: iniciar sesión → elegir vehículo → fecha → hora → nombre y teléfono (9 dígitos) → resumen → confirmar.
+- **Widget:** `js/chatbot.js` y `css/chatbot.css` montan un botón flotante **Asistente de AD Motor´s** y un panel de conversación por botones. No usa IA externa. Flujo: iniciar sesión → elegir vehículo → fecha → hora → nombre y teléfono (9 dígitos) → resumen → confirmar.
 - **Disponibilidad:** `obtener_info_citas()`, `obtener_dias_disponibles()` y `obtener_horas_disponibles()` calculan en Supabase los huecos reales según la configuración, los días bloqueados y las citas `PENDIENTE`/`CONFIRMADA`. El horario siempre queda dentro de `09:00–21:00`; el bloqueo nocturno se refuerza en el trigger `validar_cita_visita()` y en las RPCs, no solo en el navegador.
 - **Sincronización:** un Database Webhook sobre `public.solicitudes_revision` (eventos `INSERT` y `UPDATE`) invoca la Edge Function `google-calendar` con la cabecera `x-calendar-secret`. La función reclama la fila de forma atómica (`PENDIENTE → SINCRONIZANDO`), usa la cuenta de servicio para autenticarse contra Google Calendar API y crea, actualiza o borra el evento. Al terminar guarda `google_event_id` y `google_sync_estado` (`SINCRONIZADA` o `ERROR` con `google_sync_error`).
 - **Credenciales:** `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_CALENDAR_ID` y `CALENDAR_WEBHOOK_SECRET` son secrets de Supabase Edge Functions. El JSON de la cuenta de servicio nunca se guarda en el repositorio ni en Storage (`.gitignore` excluye esos archivos).

@@ -468,7 +468,7 @@ Guarda el webhook. La función solo procesa filas con `tipo = 'visita'` y `googl
 
 #### 6. Comprobar en producción
 
-1. Inicia sesión con un usuario normal y pulsa **Reservar visita** en la web.
+1. Inicia sesión con un usuario normal y pulsa **Asistente de AD Motor´s** en la web.
 2. Reserva un hueco futuro y comprueba que aparece en **Mis solicitudes** como **Confirmada**.
 3. En **Administración → Solicitudes de visita** debe figurar el estado **Google Calendar OK**; el evento debe aparecer en el calendario compartido y, por tanto, en el iPhone.
 4. Cancela esa cita de prueba desde el panel y verifica que desaparece de Google Calendar.
