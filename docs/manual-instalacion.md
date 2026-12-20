@@ -400,12 +400,12 @@ En **Supabase → SQL Editor**, ejecuta el archivo completo [`supabase/chatbot-c
 
 - añade a `solicitudes_revision` las columnas `duracion_min`, `google_event_id`, `google_sync_estado`, `google_sync_error` y `google_sync_at`;
 - crea `configuracion_citas` (una sola fila, con `intervalo_min` para el paso de huecos), `dias_bloqueados_citas` (días completos) y `franjas_bloqueadas_citas` (franjas horarias), con RLS de solo lectura para administradores;
-- crea las RPC `obtener_info_citas()`, `obtener_horas_disponibles()`, `obtener_dias_disponibles()`, `crear_cita_chatbot()`, `guardar_configuracion_citas()`, `bloquear_dia_cita()`, `desbloquear_dia_cita()`, `obtener_bloqueos_citas()`, `bloquear_franja_cita()`, `desbloquear_franja_cita()`, `confirmar_solicitud_visita()`, `cancelar_cita()` y `reintentar_sincronizacion_cita()`;
+- crea las RPC `obtener_info_citas()`, `obtener_horas_disponibles()`, `obtener_dias_disponibles()`, `obtener_disponibilidad_rango()`, `crear_cita_chatbot()`, `guardar_configuracion_citas()`, `bloquear_dia_cita()`, `desbloquear_dia_cita()`, `obtener_bloqueos_citas()`, `bloquear_franja_cita()`, `desbloquear_franja_cita()`, `confirmar_solicitud_visita()`, `cancelar_cita()` y `reintentar_sincronizacion_cita()`;
 - instala el trigger `validar_cita_visita()`, que valida en la propia base de datos el bloqueo nocturno **21:00–09:00**, las franjas bloqueadas y la capacidad sin solapar citas, aunque la petición no venga del chatbot.
 
-> Si ya habías ejecutado una versión anterior del archivo, vuelve a ejecutarlo completo en **SQL Editor** para añadir la columna `intervalo_min`, la tabla de franjas bloqueadas y las funciones actualizadas. Es idempotente y no borra datos.
+> Si ya habías ejecutado una versión anterior del archivo, vuelve a ejecutarlo completo en **SQL Editor** para añadir la columna `intervalo_min`, la tabla de franjas bloqueadas, la búsqueda por rangos y las funciones actualizadas. Es idempotente y no borra datos.
 
-Configuración inicial: lunes a viernes, `09:00–21:00`, citas de 60 minutos con huecos cada 30 minutos (última cita `20:00–21:00`), capacidad 1 y 30 días de antelación máxima. Desde el panel de administración solo se gestionan los bloqueos por fecha en **Calendario de disponibilidad**.
+Configuración inicial: lunes a viernes, `09:00–21:00`; cada cita dura 60 minutos y puede empezar cada 30 minutos (última cita `20:00–21:00`), capacidad 1 y 30 días de antelación máxima. Desde el panel de administración solo se gestionan los bloqueos por fecha en **Calendario de disponibilidad**.
 
 #### 2. Preparar Google Calendar
 
@@ -475,7 +475,7 @@ Guarda el webhook. La función solo procesa filas con `tipo = 'visita'` y `googl
 3. En **Administración → Solicitudes de visita** debe figurar el estado **Google Calendar OK**; el evento debe aparecer en el calendario compartido y, por tanto, en el iPhone.
 4. Cancela esa cita de prueba desde el panel y verifica que desaparece de Google Calendar.
 5. Prueba una solicitud del formulario actual: al pulsarla como administrador (**Confirmar**), debe crearse el evento.
-6. En **Administración → Calendario de disponibilidad**, bloquea una franja en un día laborable (por ejemplo, de 09:00 a 12:00) y comprueba que el chatbot ya no permite reservarla y que el primer hueco libre es a partir de las 12:00; desbloquéala después.
+6. En **Administración → Calendario de disponibilidad**, bloquea una franja en un día laborable (por ejemplo, de 09:00 a 12:00) y comprueba que, al indicar ese día en el chatbot con una franja que incluya la bloqueada, solo ofrece los huecos libres a partir de las 12:00; desbloquéala después.
 7. Si algo falla, revisa **Edge Functions → google-calendar → Logs** y pulsa **Reintentar sync** en el panel.
 
 ---

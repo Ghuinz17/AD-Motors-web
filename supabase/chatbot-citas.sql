@@ -42,6 +42,13 @@ insert into public.configuracion_citas (id)
 values (1)
 on conflict (id) do nothing;
 
+-- La cita siempre dura 60 minutos; los inicios posibles van cada 30 minutos.
+update public.configuracion_citas
+   set duracion_min = 60,
+       intervalo_min = 30
+ where id = 1
+   and (duracion_min <> 60 or intervalo_min <> 30);
+
 alter table public.configuracion_citas
   drop constraint if exists configuracion_citas_horario_check;
 
@@ -359,6 +366,107 @@ $$;
 
 revoke all on function public.obtener_dias_disponibles(integer) from public, anon;
 grant execute on function public.obtener_dias_disponibles(integer) to authenticated;
+
+-- Disponibilidad de un rango de fechas dentro de una franja horaria.
+-- Devuelve solo huecos en los que la cita completa cabe dentro de la franja.
+create or replace function public.obtener_disponibilidad_rango(
+  p_desde       date,
+  p_hasta       date default null,
+  p_hora_inicio time default null,
+  p_hora_fin    time default null
+)
+returns table (fecha date, hora time, disponibles integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_cfg   public.configuracion_citas%rowtype;
+  v_hoy   date;
+  v_desde date;
+  v_hasta date;
+  v_ini   time;
+  v_fin   time;
+begin
+  if auth.uid() is null then
+    raise exception 'Inicia sesión para consultar la disponibilidad.';
+  end if;
+
+  select * into v_cfg
+  from public.configuracion_citas
+  where id = 1;
+
+  if not found then
+    return;
+  end if;
+
+  if p_desde is null then
+    raise exception 'Selecciona una fecha de inicio.';
+  end if;
+
+  v_hoy   := (now() at time zone 'Europe/Madrid')::date;
+  v_desde := greatest(p_desde, v_hoy + 1);
+  v_hasta := least(coalesce(p_hasta, p_desde), v_hoy + v_cfg.dias_anticipacion);
+
+  if v_hasta < v_desde then
+    return;
+  end if;
+
+  -- Límite de seguridad: como máximo 61 días por búsqueda.
+  if v_hasta - v_desde > 60 then
+    v_hasta := v_desde + 60;
+  end if;
+
+  v_ini := greatest(coalesce(p_hora_inicio, v_cfg.hora_apertura), v_cfg.hora_apertura);
+  v_fin := least(coalesce(p_hora_fin, v_cfg.hora_cierre), v_cfg.hora_cierre);
+
+  if v_fin <= v_ini then
+    return;
+  end if;
+
+  return query
+  with dias as (
+    select gs::date as f
+    from generate_series(v_desde::timestamp, v_hasta::timestamp, interval '1 day') gs
+    where extract(isodow from gs)::smallint = any(v_cfg.dias_semana)
+      and not exists (
+        select 1 from public.dias_bloqueados_citas d where d.fecha = gs::date
+      )
+  ),
+  horas as (
+    select gs::time as h
+    from generate_series(
+      timestamp '2000-01-01' + v_cfg.hora_apertura,
+      timestamp '2000-01-01' + v_cfg.hora_cierre - make_interval(mins => v_cfg.duracion_min),
+      make_interval(mins => coalesce(v_cfg.intervalo_min, 30))
+    ) gs
+    where gs::time >= v_ini
+      and gs::time + make_interval(mins => v_cfg.duracion_min) <= v_fin
+  ),
+  slots as (
+    select d.f as fecha, h.h as hora
+    from dias d
+    cross join horas h
+    where not public.hora_bloqueada_cita(d.f, h.h, v_cfg.duracion_min)
+  )
+  select s.fecha,
+         s.hora,
+         greatest(v_cfg.capacidad - count(r.id)::integer, 0) as disponibles
+  from slots s
+  left join public.solicitudes_revision r
+    on r.tipo = 'visita'
+   and r.estado in ('PENDIENTE', 'CONFIRMADA')
+   and r.fecha_visita = s.fecha
+   and r.hora_visita::interval < s.hora::interval + make_interval(mins => v_cfg.duracion_min)
+   and r.hora_visita::interval + make_interval(mins => coalesce(r.duracion_min, v_cfg.duracion_min)) > s.hora::interval
+  group by s.fecha, s.hora
+  having count(r.id) < v_cfg.capacidad
+  order by s.fecha, s.hora;
+end;
+$$;
+
+revoke all on function public.obtener_disponibilidad_rango(date, date, time, time) from public, anon;
+grant execute on function public.obtener_disponibilidad_rango(date, date, time, time) to authenticated;
 
 -- ------------------------------------------------------------
 -- 7. Crear una cita desde el chatbot

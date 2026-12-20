@@ -58,7 +58,7 @@
 }
 
 .chatbot.open .chatbot-toggle {
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  display: none;
 }
 
 /* --- Panel --- */
@@ -335,7 +335,7 @@
   padding: 0.7rem 0.85rem 0.55rem;
   background: var(--bg2);
   border-top: 1px solid var(--border);
-  max-height: 230px;
+  max-height: 280px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -431,10 +431,31 @@
   width: 100%;
 }
 
+.chatbot-schedule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.chatbot-field-caption {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+
 .chatbot-schedule-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.5rem;
+}
+
+.chatbot-schedule-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--text2);
 }
 
 .chatbot-field {
@@ -634,11 +655,6 @@
 
   .chatbot.open .chatbot-panel {
     transform: translateY(0) scale(1);
-  }
-
-  .chatbot.open .chatbot-toggle {
-    opacity: 0;
-    pointer-events: none;
   }
 }
 

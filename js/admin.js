@@ -774,8 +774,9 @@ async function cargarConfiguracionCitas() {
 
   const apertura = String(data.hora_apertura || '09:00').slice(0, 5);
   const cierre = String(data.hora_cierre || '21:00').slice(0, 5);
+  const duracion = Number(data.duracion_min) || 60;
   const intervalo = Number(data.intervalo_min) || 30;
-  if (estado) estado.textContent = `${apertura}–${cierre} · cada ${intervalo} min`;
+  if (estado) estado.textContent = `${apertura}–${cierre} · cita de ${duracion} min · inicio cada ${intervalo} min`;
 
   await cargarBloqueosCalendario();
 }
